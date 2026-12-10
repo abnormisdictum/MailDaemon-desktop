@@ -83,6 +83,10 @@ jobs:
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev libnotify-dev
 
       - name: Build
+        env:
+          # A plugin's bundled JSON header trips newer clang under -Werror; gcc is fine.
+          CC: ${{ matrix.name == 'linux' && 'gcc' || '' }}
+          CXX: ${{ matrix.name == 'linux' && 'g++' || '' }}
         run: |
           flutter pub get
           flutter build ${{ matrix.name }} --release
