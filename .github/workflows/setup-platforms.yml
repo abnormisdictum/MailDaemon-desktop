@@ -1,0 +1,60 @@
+# One-time (and repeatable) job: generates the Linux, macOS and Windows runner
+# projects with Flutter itself and commits them, so nobody has to install
+# Flutter to get started. It only adds the platform folders and pubspec.lock;
+# it never touches lib/ or pubspec.yaml.
+name: setup-platforms
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.32.0"
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the platform projects
+        run: |
+          flutter --version
+          flutter create --platforms=linux,macos,windows --project-name maildaemon \
+            --org io.github.abnormisdictum --description "MailDaemon desktop client" "$RUNNER_TEMP/gen"
+          for p in linux macos windows; do
+            rm -rf "$p"
+            cp -R "$RUNNER_TEMP/gen/$p" "$p"
+          done
+
+      - name: Allow the macOS app to reach the network and save files
+        run: |
+          python3 - <<'PY'
+          import re
+          for f in ("macos/Runner/DebugProfile.entitlements", "macos/Runner/Release.entitlements"):
+              s = open(f).read()
+              for key in ("com.apple.security.network.client", "com.apple.security.files.user-selected.read-write"):
+                  if key not in s:
+                      s = s.replace("</dict>", f"\t<key>{key}</key>\n\t<true/>\n</dict>", 1)
+              open(f, "w").write(s)
+              print(f); print(s)
+          PY
+
+      - name: Lock the dependencies
+        run: flutter pub get
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add linux macos windows pubspec.lock
+          if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
+          git commit -m "Add the Linux, macOS and Windows platform projects"
+          git push
