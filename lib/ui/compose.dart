@@ -26,7 +26,7 @@ class ComposeInit {
     return '\n\nOn ${longDate(d.date)}, $who wrote:\n$quoted\n';
   }
 
-  factory ComposeInit.reply(MessageDetail d, AppModel m, {required bool all}) {
+  factory ComposeInit.reply(MessageDetail d, AppModel m, {required bool all, String draft = ''}) {
     final mine = m.accounts.map((a) => a.email.toLowerCase()).toSet();
     final others = <String>[];
     if (all) {
@@ -40,7 +40,7 @@ class ComposeInit {
       to: d.fromAddress,
       cc: others.join(', '),
       subject: re,
-      body: _quote(d),
+      body: draft.isEmpty ? _quote(d) : '$draft\n${_quote(d)}',
       inReplyTo: d.messageId,
       references: '${d.references} ${d.messageId}'.trim(),
     );

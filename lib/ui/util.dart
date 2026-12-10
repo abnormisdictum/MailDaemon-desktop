@@ -48,6 +48,13 @@ Future<bool> confirm(BuildContext context, String title, String body, {String ye
   return r ?? false;
 }
 
+/// Opens an address in the system browser.
+Future<void> openExternal(String url) async {
+  final u = Uri.tryParse(url);
+  if (u == null || !(u.scheme == 'https' || u.scheme == 'http')) throw ArgumentError('Not a web address.');
+  if (!await launchUrl(u, mode: LaunchMode.externalApplication)) throw StateError('The browser could not be opened.');
+}
+
 /// Opens a link in the system browser after showing where it goes.
 Future<void> openLink(BuildContext context, String url) async {
   final u = Uri.tryParse(url.trim());

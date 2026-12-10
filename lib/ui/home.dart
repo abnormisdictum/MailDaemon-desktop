@@ -1,53 +1,106 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../model.dart';
 import '../models.dart';
+import 'admin.dart';
+import 'ai.dart';
 import 'compose.dart';
 import 'reader.dart';
+import 'rules.dart';
+import 'security.dart';
 import 'settings.dart';
 import 'util.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.model});
   final AppModel model;
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late double _sw = widget.model.store.sidebarWidth;
+  late double _lw = widget.model.store.listWidth;
+
+  AppModel get m => widget.model;
+
+  Widget _grip(void Function(double dx) onDrag, VoidCallback onEnd) => MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: (d) => setState(() => onDrag(d.delta.dx)),
+          onHorizontalDragEnd: (_) => onEnd(),
+          child: SizedBox(
+            width: 7,
+            child: Center(child: Container(width: 1, color: Theme.of(context).dividerColor)),
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: model,
-      builder: (context, _) => LayoutBuilder(builder: (context, c) {
-        final wide = c.maxWidth >= 1000;
-        final medium = c.maxWidth >= 700;
-        final sidebar = Sidebar(model: model);
-        final list = ListPane(model: model);
-        final reader = ReaderPane(model: model);
-        if (wide) {
-          return Scaffold(
-            body: Row(children: [
-              SizedBox(width: 240, child: sidebar),
-              const VerticalDivider(width: 1),
-              SizedBox(width: 390, child: list),
-              const VerticalDivider(width: 1),
-              Expanded(child: reader),
-            ]),
-          );
-        }
-        if (medium) {
-          return Scaffold(
-            drawer: Drawer(child: sidebar),
-            body: Row(children: [
-              SizedBox(width: 360, child: list),
-              const VerticalDivider(width: 1),
-              Expanded(child: reader),
-            ]),
-          );
-        }
-        // Narrow: one pane at a time.
-        return Scaffold(
-          drawer: Drawer(child: sidebar),
-          body: model.openId != null ? reader : list,
-        );
-      }),
+    return CallbackShortcuts(
+      bindings: {
+        for (final mod in [LogicalKeyboardKey.control, LogicalKeyboardKey.meta]) ...{
+          SingleActivator(LogicalKeyboardKey.keyN, control: mod == LogicalKeyboardKey.control, meta: mod == LogicalKeyboardKey.meta): () =>
+              showCompose(context, m, ComposeInit(accountId: m.accounts.isNotEmpty ? m.accounts.first.id : '')),
+          SingleActivator(LogicalKeyboardKey.keyF, control: mod == LogicalKeyboardKey.control, meta: mod == LogicalKeyboardKey.meta): () =>
+              m.searchFocus.requestFocus(),
+          SingleActivator(LogicalKeyboardKey.keyR, control: mod == LogicalKeyboardKey.control, meta: mod == LogicalKeyboardKey.meta): () =>
+              m.syncNow().then((_) => m.refreshAll()),
+        },
+        const SingleActivator(LogicalKeyboardKey.f5): () => m.refreshAll(),
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (m.selected.isNotEmpty) {
+            m.clearSelection();
+          } else if (m.openId != null) {
+            m.closeMessage();
+          }
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: ListenableBuilder(
+          listenable: m,
+          builder: (context, _) => LayoutBuilder(builder: (context, c) {
+            final wide = c.maxWidth >= 1000;
+            final medium = c.maxWidth >= 700;
+            final sidebar = Sidebar(model: m);
+            final list = ListPane(model: m);
+            final reader = ReaderPane(model: m);
+            if (wide) {
+              // The list may take at most half of what the sidebar leaves.
+              final sw = _sw.clamp(180.0, 360.0);
+              final lw = _lw.clamp(280.0, (c.maxWidth - sw - 360).clamp(280.0, 900.0));
+              return Scaffold(
+                body: Row(children: [
+                  SizedBox(width: sw, child: sidebar),
+                  _grip((dx) => _sw = (_sw + dx).clamp(180.0, 360.0), () => m.store.setSidebarWidth(_sw)),
+                  SizedBox(width: lw, child: list),
+                  _grip((dx) => _lw = (_lw + dx).clamp(280.0, 900.0), () => m.store.setListWidth(_lw)),
+                  Expanded(child: reader),
+                ]),
+              );
+            }
+            if (medium) {
+              final lw = _lw.clamp(280.0, (c.maxWidth - 300).clamp(280.0, 700.0));
+              return Scaffold(
+                drawer: Drawer(child: sidebar),
+                body: Row(children: [
+                  SizedBox(width: lw, child: list),
+                  _grip((dx) => _lw = (_lw + dx).clamp(280.0, 900.0), () => m.store.setListWidth(_lw)),
+                  Expanded(child: reader),
+                ]),
+              );
+            }
+            return Scaffold(
+              drawer: Drawer(child: sidebar),
+              body: m.openId != null ? reader : list,
+            );
+          }),
+        ),
+      ),
     );
   }
 }
@@ -81,13 +134,32 @@ class Sidebar extends StatelessWidget {
         _ => Icons.folder_outlined,
       };
 
+  Widget _header(BuildContext context, String key, String label, {int count = 0}) {
+    final closed = model.isCollapsed(key);
+    return InkWell(
+      onTap: () => model.toggleCollapsed(key),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 12, 4),
+        child: Row(children: [
+          Icon(closed ? Icons.chevron_right : Icons.expand_more, size: 18),
+          const SizedBox(width: 2),
+          Expanded(
+            child: Text(label.toUpperCase(),
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(letterSpacing: 0.6, fontWeight: FontWeight.w700)),
+          ),
+          if (closed && count > 0) Text('$count', style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.bold)),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = model;
-    final multi = m.accounts.length > 1;
     final children = <Widget>[
       Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         child: FilledButton.icon(
           onPressed: () => showCompose(context, m, ComposeInit(accountId: m.accounts.isNotEmpty ? m.accounts.first.id : '')),
           icon: const Icon(Icons.edit_outlined),
@@ -97,42 +169,53 @@ class Sidebar extends StatelessWidget {
       _item(context, icon: Icons.all_inbox_outlined, label: 'All mail', selected: m.mailboxId == null && m.tag == null, onTap: () => m.pickFolder()),
     ];
     for (final a in m.accounts) {
-      if (multi) {
-        children.add(Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-          child: Text(a.label, style: Theme.of(context).textTheme.labelMedium, overflow: TextOverflow.ellipsis),
-        ));
-      }
-      for (final b in m.mailboxes.where((b) => b.accountId == a.id)) {
+      final boxes = m.mailboxes.where((b) => b.accountId == a.id).toList();
+      final unread = boxes.fold<int>(0, (x, b) => x + (b.role == 'inbox' ? b.unseen : 0));
+      children.add(_header(context, a.id, a.label, count: unread));
+      if (m.isCollapsed(a.id)) continue;
+      for (final b in boxes) {
         children.add(_item(context,
             icon: _icon(b.role), label: b.label, count: b.unseen, selected: m.mailboxId == b.id, onTap: () => m.pickFolder(mailbox: b.id)));
       }
     }
     if (m.tags.isNotEmpty) {
-      children.add(Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
-        child: Text('Tags', style: Theme.of(context).textTheme.labelMedium),
-      ));
-      for (final t in m.tags) {
-        children.add(_item(context, icon: Icons.sell_outlined, label: t.tag, count: t.count, selected: m.tag == t.tag, onTap: () => m.pickFolder(tagName: t.tag)));
+      children.add(_header(context, 'tags', 'Tags'));
+      if (!m.isCollapsed('tags')) {
+        for (final t in m.tags) {
+          children.add(_item(context, icon: Icons.sell_outlined, label: t.tag, count: t.count, selected: m.tag == t.tag, onTap: () => m.pickFolder(tagName: t.tag)));
+        }
       }
     }
+    void go(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    Widget nav(IconData icon, String tip, VoidCallback onTap) => IconButton(tooltip: tip, icon: Icon(icon), onPressed: onTap);
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       child: SafeArea(
         child: Column(children: [
-          Expanded(child: ListView(children: children)),
-          const Divider(height: 1),
-          ListTile(
-            dense: true,
-            leading: Icon(Icons.circle, size: 10, color: m.live ? Colors.green : Colors.grey),
-            title: Text(m.me?.user.email ?? '', overflow: TextOverflow.ellipsis),
-            subtitle: Text(m.live ? 'Live updates on' : 'Reconnecting…'),
-            trailing: IconButton(
-              tooltip: 'Settings',
-              icon: const Icon(Icons.settings_outlined),
-              onPressed: () => showSettings(context, m),
-            ),
+          Expanded(child: ListView(padding: EdgeInsets.zero, children: children)),
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
+            child: Row(children: [
+              Icon(Icons.circle, size: 9, color: m.live ? Colors.green : Colors.grey),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Tooltip(
+                  message: m.live ? 'Live updates on' : 'Reconnecting…',
+                  child: Text(m.me?.user.email ?? '', overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+                ),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              nav(Icons.auto_awesome_outlined, 'Ask AI', () => go(AiPage(model: m))),
+              nav(Icons.rule_folder_outlined, 'Rules', () => go(RulesPage(model: m))),
+              nav(Icons.shield_outlined, 'Security', () => go(SecurityPage(model: m))),
+              if (m.me?.isAdmin ?? false) nav(Icons.admin_panel_settings_outlined, 'Administration', () => go(AdminPage(model: m))),
+              nav(Icons.settings_outlined, 'Settings', () => showSettings(context, m)),
+            ]),
           ),
         ]),
       ),
@@ -257,32 +340,50 @@ class _ListPaneState extends State<ListPane> {
             ]),
           ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: TextField(
-            controller: _search,
-            decoration: InputDecoration(
-              hintText: 'Search',
-              prefixIcon: const Icon(Icons.search, size: 20),
-              suffixIcon: m.search.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.clear, size: 18),
-                      onPressed: () {
-                        _search.clear();
-                        m.setSearch('');
-                      }),
-              border: const OutlineInputBorder(),
-              isDense: true,
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+          child: Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _search,
+                focusNode: m.searchFocus,
+                decoration: InputDecoration(
+                  hintText: 'Search mail',
+                  prefixIcon: const Icon(Icons.search, size: 18),
+                  suffixIcon: m.search.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.clear, size: 16),
+                          onPressed: () {
+                            _search.clear();
+                            m.setSearch('');
+                          }),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onSubmitted: m.setSearch,
+              ),
             ),
-            onSubmitted: m.setSearch,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Wrap(spacing: 6, children: [
-            FilterChip(label: const Text('Unread'), selected: m.unreadOnly, onSelected: (v) => m.setFilters(unread: v)),
-            FilterChip(label: const Text('Starred'), selected: m.starredOnly, onSelected: (v) => m.setFilters(starred: v)),
-            FilterChip(label: const Text('Attachments'), selected: m.attachmentsOnly, onSelected: (v) => m.setFilters(attachments: v)),
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Unread only',
+              isSelected: m.unreadOnly,
+              icon: const Icon(Icons.mark_email_unread_outlined),
+              selectedIcon: const Icon(Icons.mark_email_unread),
+              onPressed: () => m.setFilters(unread: !m.unreadOnly),
+            ),
+            IconButton(
+              tooltip: 'Starred only',
+              isSelected: m.starredOnly,
+              icon: const Icon(Icons.star_border),
+              selectedIcon: const Icon(Icons.star),
+              onPressed: () => m.setFilters(starred: !m.starredOnly),
+            ),
+            IconButton(
+              tooltip: 'With attachments',
+              isSelected: m.attachmentsOnly,
+              icon: const Icon(Icons.attach_file),
+              onPressed: () => m.setFilters(attachments: !m.attachmentsOnly),
+            ),
           ]),
         ),
         if (m.listLoading) const LinearProgressIndicator(minHeight: 2),

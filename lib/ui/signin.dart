@@ -102,9 +102,13 @@ class _SignInScreenState extends State<SignInScreen> {
                   const SizedBox(height: 12),
                   FilledButton(onPressed: _busy ? null : _login, child: const Text('Sign in')),
                   if (m.boot.sso)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: Text('Single sign-on is not available in the desktop app yet. Use your password here.', textAlign: TextAlign.center),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: OutlinedButton.icon(
+                        onPressed: _busy ? null : _sso,
+                        icon: const Icon(Icons.badge_outlined),
+                        label: const Text('Sign in with single sign-on'),
+                      ),
                     ),
                   TextButton(onPressed: m.changeServer, child: const Text('Use a different server')),
                 ] else ...[
@@ -147,6 +151,15 @@ class _SignInScreenState extends State<SignInScreen> {
           setState(() => _mfaToken = step.mfaToken);
         }
       });
+
+  Future<void> _sso() {
+    if (!_email.text.contains('@')) {
+      setState(() => _error = 'Enter your email address first.');
+      return Future.value();
+    }
+    setState(() => _error = 'Finish signing in in your browser…');
+    return _run(() => m.ssoLogin(_email.text.trim()));
+  }
 
   Future<void> _verify() => _run(() async {
         final c = _code.text.trim();

@@ -4,12 +4,14 @@ import 'model.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'ui/home.dart';
+import 'window.dart';
 import 'ui/signin.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = await Store.open();
   final model = AppModel(store);
+  await WindowService(model).init();
   runApp(MailDaemonApp(model: model));
   model.start();
 }

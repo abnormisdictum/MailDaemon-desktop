@@ -43,6 +43,28 @@ class Store {
   bool get externalImages => _prefs.getBool('external_images') ?? false;
   Future<void> setExternalImages(bool v) => _prefs.setBool('external_images', v);
 
+  double get sidebarWidth => _prefs.getDouble('sidebar_w') ?? 240;
+  Future<void> setSidebarWidth(double v) => _prefs.setDouble('sidebar_w', v);
+  double get listWidth => _prefs.getDouble('list_w') ?? 400;
+  Future<void> setListWidth(double v) => _prefs.setDouble('list_w', v);
+
+  /// Sidebar sections the person collapsed (account ids, "tags").
+  Set<String> get collapsed => (_prefs.getStringList('collapsed') ?? const []).toSet();
+  Future<void> setCollapsed(Set<String> v) => _prefs.setStringList('collapsed', v.toList());
+
+  bool get closeToTray => _prefs.getBool('close_to_tray') ?? false;
+  Future<void> setCloseToTray(bool v) => _prefs.setBool('close_to_tray', v);
+
+  /// The window's last size and position: x, y, width, height.
+  List<double>? get windowBounds {
+    final l = _prefs.getStringList('window');
+    if (l == null || l.length != 4) return null;
+    final v = l.map(double.tryParse).toList();
+    return v.contains(null) ? null : v.cast<double>();
+  }
+
+  Future<void> setWindowBounds(List<double> v) => _prefs.setStringList('window', v.map((e) => e.toString()).toList());
+
   String? get session => _session;
 
   Future<void> setSession(String? v) async {

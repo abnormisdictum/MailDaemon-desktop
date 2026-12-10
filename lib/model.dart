@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'models.dart';
 import 'notifier.dart';
+import 'sso.dart';
+import 'ui/util.dart' show openExternal;
 import 'store.dart';
 
 enum Phase { loading, needServer, signedOut, signedIn }
@@ -31,6 +33,7 @@ class AppModel extends ChangeNotifier {
   late final Api api;
   final Notifier notifier = Notifier();
 
+  final FocusNode searchFocus = FocusNode();
   Phase phase = Phase.loading;
   String error = '';
   Bootstrap boot = Bootstrap(false, 'MailDaemon', false);
@@ -69,6 +72,7 @@ class AppModel extends ChangeNotifier {
   int _streamGen = 0;
   Timer? _debounce;
   bool live = false;
+  bool aiAvailable = false;
 
   // ---- starting and signing in ----
 
@@ -145,6 +149,12 @@ class AppModel extends ChangeNotifier {
     await _afterAuth();
   }
 
+  /// Single sign-on in the system browser, returning through a loopback address.
+  Future<void> ssoLogin(String email) async {
+    await signInWithSso(api, email, openExternal);
+    await _afterAuth();
+  }
+
   Future<void> _afterAuth() async {
     me = await api.me();
     await _signedIn();
@@ -163,6 +173,12 @@ class AppModel extends ChangeNotifier {
       }
     } catch (_) {
       _mySession = null;
+    }
+    try {
+      final st = await api.getJson('/ai/status');
+      aiAvailable = st is Map && st['available'] == true;
+    } catch (_) {
+      aiAvailable = false;
     }
     await refreshAll();
     _startStream();
@@ -562,7 +578,26 @@ class AppModel extends ChangeNotifier {
     });
   }
 
+  // ---- sidebar sections ----
+
+  bool isCollapsed(String key) => store.collapsed.contains(key);
+
+  Future<void> toggleCollapsed(String key) async {
+    final c = store.collapsed;
+    if (!c.remove(key)) c.add(key);
+    await store.setCollapsed(c);
+    notifyListeners();
+  }
+
+  int get unreadInbox => mailboxes.where((b) => b.role == 'inbox').fold(0, (a, b) => a + b.unseen);
+
   // ---- settings ----
+
+  Future<void> setCloseToTray(bool v) async {
+    await store.setCloseToTray(v);
+    notifyListeners();
+  }
+
 
   Future<void> setTheme(String v) async {
     await store.setThemeMode(v);

@@ -30,7 +30,8 @@ jobs:
           flutter create --platforms=linux,macos,windows --project-name maildaemon \
             --org io.github.abnormisdictum --description "MailDaemon desktop client" "$RUNNER_TEMP/gen"
           for p in linux macos windows; do
-            rm -rf "$p"
+            # Keep a folder that is already there: it holds our icons and fixes.
+            if [ -d "$p" ]; then continue; fi
             cp -R "$RUNNER_TEMP/gen/$p" "$p"
           done
 

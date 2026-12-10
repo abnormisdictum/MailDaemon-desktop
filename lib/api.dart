@@ -185,6 +185,13 @@ class Api {
     }
   }
 
+  Future<String> ssoStart(String email, String challenge, String redirect) async {
+    final j = _obj(await _json('POST', '/auth/oidc/start', body: {'email': email, 'app_challenge': challenge, 'app_redirect': redirect}));
+    return (j['redirect_url'] as String?) ?? '';
+  }
+
+  Future<void> ssoFinish(String code, String verifier) => _json('POST', '/auth/oidc/app', body: {'code': code, 'verifier': verifier});
+
   Future<List<SessionInfo>> sessions() async => _list(await _json('GET', '/me/sessions')).map(SessionInfo.fromJson).toList();
 
   // ---- mail ----
@@ -262,6 +269,60 @@ class Api {
       return u.hasQuery ? '${u.path}?${u.query}' : u.path;
     }
     return null;
+  }
+
+  // ---- everything else, as JSON the pages read directly ----
+  Future<dynamic> getJson(String path) => _json('GET', path);
+  Future<dynamic> sendJson(String method, String path, [Object? body]) =>
+      _json(method, path, body: body, timeout: const Duration(minutes: 5));
+
+  /// Posts a request the server answers as JSON lines (the AI), calling
+  /// onText with the text so far, and returns the final "done" event.
+  Future<Map<String, dynamic>> stream(String path, Map<String, Object?> body,
+      {required void Function(String text, bool thinking) onText, void Function(String status)? onStatus}) async {
+    final uri = _uri(path);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.openUrl('POST', uri);
+      _prepare(req, 'POST', accept: 'application/x-ndjson');
+      req.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
+      final bytes = utf8.encode(jsonEncode({...body, 'stream': true}));
+      req.contentLength = bytes.length;
+      req.add(bytes);
+      final resp = await req.close();
+      _cookies(resp);
+      final ct = resp.headers.contentType?.mimeType ?? '';
+      if (resp.statusCode < 200 || resp.statusCode >= 300 || ct != 'application/x-ndjson') {
+        final b = await resp.fold<BytesBuilder>(BytesBuilder(), (b, d) => b..add(d));
+        throw _problem(resp.statusCode, b.takeBytes());
+      }
+      final text = StringBuffer();
+      await for (final line in resp.transform(utf8.decoder).transform(const LineSplitter()).timeout(const Duration(minutes: 10))) {
+        if (line.trim().isEmpty) continue;
+        final j = jsonDecode(line);
+        if (j is! Map<String, dynamic>) continue;
+        switch (j['type']) {
+          case 'delta':
+            text.write((j['text'] as String?) ?? '');
+            onText(text.toString(), false);
+          case 'thinking':
+            if (text.isEmpty) onText('', true);
+          case 'status':
+            onStatus?.call((j['text'] as String?) ?? '');
+          case 'error':
+            throw ApiException(502, ((j['detail'] as String?) ?? '').isNotEmpty ? j['detail'] as String : 'The assistant failed.');
+          case 'done':
+            return j;
+        }
+      }
+      throw ApiException(0, 'The answer ended unexpectedly. Try again.');
+    } on SocketException {
+      throw ApiException(0, 'The connection was lost while the answer was being written. Try again.');
+    } on TimeoutException {
+      throw ApiException(0, 'The assistant did not answer in time.');
+    } finally {
+      client.close(force: true);
+    }
   }
 
   // ---- live updates ----

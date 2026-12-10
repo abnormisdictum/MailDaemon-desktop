@@ -68,6 +68,13 @@ class _Settings extends StatelessWidget {
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
+        title: const Text('Keep running in the tray when the window is closed'),
+        subtitle: const Text('So notifications keep coming. Quit from the tray icon.'),
+        value: m.store.closeToTray,
+        onChanged: m.setCloseToTray,
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
         title: const Text('Always load images in messages'),
         subtitle: const Text('Images from other sites are loaded through your server, which hides your address. Trackers stay blocked.'),
         value: m.store.externalImages,

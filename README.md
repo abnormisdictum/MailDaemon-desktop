@@ -24,7 +24,7 @@ Download the build for your system from the [releases](../../releases) (or the a
 
 | System | File | Run |
 | --- | --- | --- |
-| Linux | `maildaemon-linux-x64.tar.gz` | unpack, run `bundle/maildaemon` (needs GTK 3, libsecret, libnotify) |
+| Linux | `maildaemon-linux-x64.tar.gz` | unpack, run `bundle/maildaemon` (needs GTK 3, libsecret, libnotify, libayatana-appindicator3) |
 | Windows | `maildaemon-windows-x64.zip` | unpack, run `maildaemon.exe` |
 | macOS | `maildaemon-macos.zip` | unpack, open `maildaemon.app` |
 

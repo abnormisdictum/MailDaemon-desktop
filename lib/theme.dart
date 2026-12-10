@@ -32,11 +32,24 @@ const accents = <Accent>[
 
 Accent accentNamed(String name) => accents.firstWhere((a) => a.name == name, orElse: () => accents.first);
 
-ThemeData buildTheme(String accent, Brightness b) => ThemeData(
-      useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(seedColor: accentNamed(accent).color, brightness: b),
-      visualDensity: VisualDensity.compact,
-    );
+ThemeData buildTheme(String accent, Brightness b) {
+  final scheme = ColorScheme.fromSeed(seedColor: accentNamed(accent).color, brightness: b);
+  // The platform's own UI font (Segoe UI, San Francisco, Cantarell), a little
+  // smaller than Material's phone sizes.
+  final typography = Typography.material2021(platform: defaultTargetPlatform, colorScheme: scheme);
+  final text = (b == Brightness.dark ? typography.white : typography.black).apply(fontSizeFactor: 0.92);
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    textTheme: text,
+    visualDensity: VisualDensity.compact,
+    dividerTheme: const DividerThemeData(space: 1, thickness: 1),
+    listTileTheme: const ListTileThemeData(dense: true, minLeadingWidth: 24, horizontalTitleGap: 10),
+    iconTheme: const IconThemeData(size: 20),
+    tooltipTheme: const TooltipThemeData(waitDuration: Duration(milliseconds: 500)),
+    scrollbarTheme: ScrollbarThemeData(thickness: WidgetStateProperty.all(8), radius: const Radius.circular(4)),
+  );
+}
 
 ThemeMode themeModeOf(String s) => switch (s) {
       'light' => ThemeMode.light,

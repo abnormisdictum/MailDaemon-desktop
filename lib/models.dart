@@ -24,11 +24,12 @@ class User {
 }
 
 class Me {
-  Me(this.user, this.mfaRequired);
+  Me(this.user, this.mfaRequired, this.platformAdmin);
   final User user;
-  final bool mfaRequired;
+  final bool mfaRequired, platformAdmin;
   factory Me.fromJson(Map<String, dynamic> j) => Me(
-      User.fromJson((j['user'] as Map<String, dynamic>?) ?? const {}), _b(j, 'mfa_required'));
+      User.fromJson((j['user'] as Map<String, dynamic>?) ?? const {}), _b(j, 'mfa_required'), _b(j, 'platform_admin'));
+  bool get isAdmin => user.role == 'tenant_admin';
 }
 
 class LoginStep {

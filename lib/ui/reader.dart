@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../html_view.dart';
 import '../model.dart';
 import '../models.dart';
+import 'ai.dart';
 import 'compose.dart';
 import 'util.dart';
 
@@ -57,7 +58,7 @@ class ReaderPane extends StatelessWidget {
               if (d.format == 'html' && m.detailHtml != null)
                 HtmlBody(source: m.detailHtml!, api: m.api, onLink: (u) => openLink(context, u))
               else
-                SelectableText(d.textBody, style: const TextStyle(height: 1.4)),
+                Text(d.textBody, style: const TextStyle(height: 1.4)),
               if (d.attachments.isNotEmpty) ...[
                 const Divider(height: 24),
                 Text('Attachments', style: Theme.of(context).textTheme.labelLarge),
@@ -110,6 +111,17 @@ class ReaderPane extends StatelessWidget {
         IconButton(tooltip: 'Reply', icon: const Icon(Icons.reply), onPressed: () => showCompose(context, m, ComposeInit.reply(d, m, all: false))),
         IconButton(tooltip: 'Reply all', icon: const Icon(Icons.reply_all), onPressed: () => showCompose(context, m, ComposeInit.reply(d, m, all: true))),
         IconButton(tooltip: 'Forward', icon: const Icon(Icons.forward), onPressed: () => showCompose(context, m, ComposeInit.forward(d))),
+        if (m.aiAvailable) ...[
+          IconButton(tooltip: 'Summarize with AI', icon: const Icon(Icons.auto_awesome_outlined), onPressed: () => showSummary(context, m, d.id)),
+          IconButton(
+            tooltip: 'Draft a reply with AI',
+            icon: const Icon(Icons.edit_note),
+            onPressed: () async {
+              final text = await aiDraft(context, m, d.id);
+              if (text != null && context.mounted) showCompose(context, m, ComposeInit.reply(d, m, all: false, draft: text));
+            },
+          ),
+        ],
         const Spacer(),
         IconButton(tooltip: d.starred ? 'Remove star' : 'Star', icon: Icon(d.starred ? Icons.star : Icons.star_border), onPressed: () => run(d.starred ? 'unstar' : 'star')),
         IconButton(tooltip: 'Mark as unread', icon: const Icon(Icons.mark_email_unread_outlined), onPressed: () async {
