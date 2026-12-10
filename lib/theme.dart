@@ -36,7 +36,18 @@ ThemeData buildTheme(String accent, Brightness b) {
   final scheme = ColorScheme.fromSeed(seedColor: accentNamed(accent).color, brightness: b);
   // The platform's own UI font (Segoe UI, San Francisco, Cantarell) comes from
   // the default theme; sizes are a little smaller than Material's phone sizes.
-  final text = ThemeData(useMaterial3: true, colorScheme: scheme).textTheme.apply(fontSizeFactor: 0.92);
+  const text = TextTheme(
+    headlineMedium: TextStyle(fontSize: 26),
+    titleLarge: TextStyle(fontSize: 19),
+    titleMedium: TextStyle(fontSize: 15),
+    titleSmall: TextStyle(fontSize: 13.5),
+    bodyLarge: TextStyle(fontSize: 14),
+    bodyMedium: TextStyle(fontSize: 13),
+    bodySmall: TextStyle(fontSize: 11.5),
+    labelLarge: TextStyle(fontSize: 13),
+    labelMedium: TextStyle(fontSize: 12),
+    labelSmall: TextStyle(fontSize: 11),
+  );
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
