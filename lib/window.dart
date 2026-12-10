@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
-import 'package:tray_manager/tray_manager.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:tray_manager/legacy.dart';
+import 'package:window_manager/legacy.dart';
 
 import 'model.dart';
 

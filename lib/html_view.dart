@@ -618,7 +618,7 @@ class _Builder {
   void _list(dom.Element list, bool ordered, _Ctx c, int depth, {dom.Element? only}) {
     flush();
     var i = 0;
-    final items = only != null ? [only] : list.nodes;
+    final Iterable<dom.Node> items = only != null ? [only] : list.nodes;
     for (final ch in items) {
       if (ch is dom.Element && ch.localName == 'li') {
         i++;
@@ -821,8 +821,8 @@ class _MailImageState extends State<_MailImage> {
           }
           var cap = avail;
           if (widget.maxWidth != null && widget.maxWidth! < cap) cap = widget.maxWidth!;
-          if (w! > cap) {
-            h = h! * cap / w;
+          if (w > cap) {
+            h = h * cap / w;
             w = cap;
           }
           return SizedBox(
