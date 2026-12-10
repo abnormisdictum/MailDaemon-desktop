@@ -107,6 +107,8 @@ jobs:
           # Run it once to see that it starts (headless, so only that the binary loads).
           ldd build/linux/x64/release/bundle/maildaemon | grep "not found" && exit 1 || true
 
+      # Not signed yet. Authenticode signing goes here, before Compress-Archive:
+      # sign maildaemon.exe and the bundled DLLs in $rel (a zip carries no signature).
       - name: Package (Windows)
         if: matrix.name == 'windows'
         run: |
@@ -118,14 +120,85 @@ jobs:
           done
           powershell -NoProfile -Command "Compress-Archive -Path '$rel/*' -DestinationPath 'dist/maildaemon-windows-x64.zip'"
 
+      # Signed with a Developer ID certificate and notarized by Apple, but only
+      # where the secrets exist (not for pull requests from forks). Without
+      # them the app is left with Flutter's ad-hoc signature, as before.
+      #   MACOS_CERT_P12_BASE64  Developer ID Application certificate + key (.p12), base64
+      #   MACOS_CERT_PASSWORD    password the .p12 was exported with
+      #   MACOS_SIGN_IDENTITY    e.g. "Developer ID Application: Name (TEAMID)"
+      #   NOTARY_KEY_P8_BASE64   App Store Connect API key (.p8), base64
+      #   NOTARY_KEY_ID, NOTARY_ISSUER_ID   that key's ID and its issuer ID
       - name: Package (macOS)
         if: matrix.name == 'macos'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
+          set -euo pipefail
           mkdir dist
           app=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)
           echo "App: $app"
-          codesign -dv "$app" 2>&1 || true
+
+          if [ -n "$MACOS_CERT_P12_BASE64" ] && [ -n "$MACOS_SIGN_IDENTITY" ]; then
+            # A keychain of its own, with a random password, removed again below.
+            kc="$RUNNER_TEMP/signing.keychain-db"
+            kcpw=$(openssl rand -hex 24)
+            printf '%s' "$MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security create-keychain -p "$kcpw" "$kc"
+            security set-keychain-settings -lut 3600 "$kc"
+            security unlock-keychain -p "$kcpw" "$kc"
+            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+            rm -f "$RUNNER_TEMP/cert.p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpw" "$kc" >/dev/null
+            security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+
+            # Inside out: the bundled frameworks and libraries first, then the app,
+            # all with the hardened runtime and a secure timestamp (notarization
+            # rejects anything else).
+            find "$app/Contents/Frameworks" -maxdepth 1 \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+              while IFS= read -r -d '' f; do
+                codesign --force --timestamp --options runtime --sign "$MACOS_SIGN_IDENTITY" "$f"
+              done
+            codesign --force --timestamp --options runtime --entitlements macos/Runner/Release.entitlements \
+              --sign "$MACOS_SIGN_IDENTITY" "$app"
+            codesign --verify --strict --verbose=2 "$app"
+            codesign -dv --verbose=2 "$app" 2>&1 | grep -E "Authority|TeamIdentifier|flags"
+
+            if [ -n "$NOTARY_KEY_P8_BASE64" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER_ID" ]; then
+              printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+              ditto -c -k --keepParent "$app" "$RUNNER_TEMP/notarize.zip"
+              xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
+                --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+                --wait --output-format json > "$RUNNER_TEMP/notary.json" || true
+              cat "$RUNNER_TEMP/notary.json"
+              status=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("status",""))' "$RUNNER_TEMP/notary.json")
+              if [ "$status" != "Accepted" ]; then
+                id=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("id",""))' "$RUNNER_TEMP/notary.json")
+                [ -n "$id" ] && xcrun notarytool log "$id" \
+                  --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+                echo "::error::Notarization status: ${status:-none}"; exit 1
+              fi
+              xcrun stapler staple "$app"
+              xcrun stapler validate "$app"
+              spctl --assess --type execute --verbose=2 "$app"
+            else
+              echo "::warning::Signed but not notarized: the NOTARY_* secrets are missing."
+            fi
+          else
+            echo "::warning::No macOS signing secrets: the app is not signed with a Developer ID."
+          fi
+
           ditto -c -k --keepParent "$app" dist/maildaemon-macos.zip
+
+      - name: Remove macOS signing material
+        if: always() && matrix.name == 'macos'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary.p8"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -139,6 +212,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # sign the attestations
+      attestations: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -146,6 +221,13 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      # Proof of which workflow run built each file, signed through Sigstore.
+      # Needs no key. Anyone can check a download with:
+      #   gh attestation verify <file> -R abnormisdictum/maildaemon-desktop
+      # Done last, so it covers the final (signed, notarized) bytes.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/maildaemon-*
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: dist/*
