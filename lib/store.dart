@@ -8,9 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class Store {
   Store._(this._prefs);
   final SharedPreferences _prefs;
-  final FlutterSecureStorage _secure = const FlutterSecureStorage(
-    mOptions: MacOsOptions(useDataProtectionKeyChain: false),
-  );
+  final FlutterSecureStorage _secure = const FlutterSecureStorage();
   String? _session;
   bool secureOk = true;
 
