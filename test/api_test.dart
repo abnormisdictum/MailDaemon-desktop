@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maildaemon/api.dart';
 import 'package:maildaemon/models.dart';
+import 'package:maildaemon/threads.dart';
 
 void main() {
   test('server addresses are normalized and https is required', () {
@@ -53,5 +54,47 @@ void main() {
     expect(bad.status.$2, isTrue);
     final off = MailAccount.fromJson({'id': '1', 'name': 'A', 'sync_enabled': false});
     expect(off.status.$1, 'Automatic sync is off');
+  });
+
+  group('conversations', () {
+    MessageSummary msg(String id, String subject, {String mid = '', String reply = '', String refs = '', String account = 'a'}) =>
+        MessageSummary.fromJson({'id': id, 'account_id': account, 'subject': subject, 'message_id': mid, 'in_reply_to': reply, 'references': refs, 'date': '2026-12-10T10:00:00Z'});
+
+    test('headers tie replies to the message they answer', () {
+      final list = [
+        msg('3', 'Re: Plans', mid: '<c@x>', reply: '<b@x>', refs: '<a@x> <b@x>'),
+        msg('9', 'Lunch', mid: '<z@x>'),
+        msg('2', 'Re: Plans', mid: '<b@x>', reply: '<a@x>', refs: '<a@x>'),
+        msg('1', 'Plans', mid: '<a@x>'),
+      ];
+      final t = buildThreads(list);
+      expect(t.length, 2);
+      expect(t.first.ids, ['3', '2', '1']);
+      expect(t.last.ids, ['9']);
+      expect(t.first.count, 3);
+    });
+
+    test('replies to a message that is not in the list still group', () {
+      final t = buildThreads([
+        msg('1', 'Re: Offer', mid: '<r1@x>', reply: '<root@x>', refs: '<root@x>'),
+        msg('2', 'Re: Offer', mid: '<r2@x>', reply: '<root@x>', refs: '<root@x>'),
+      ]);
+      expect(t.length, 1);
+    });
+
+    test('without headers a reply joins the same subject, unrelated mail does not', () {
+      final t = buildThreads([
+        msg('1', 'Re: Invoice 7'),
+        msg('2', 'Invoice 7'),
+        msg('3', 'Invoice 8'),
+        msg('4', 'Invoice 8', account: 'b'),
+      ]);
+      expect([for (final x in t) x.ids], [
+        ['1', '2'],
+        ['3'],
+        ['4']
+      ]);
+      expect(baseSubject('RE: Fwd:  Hello   there'), 'hello there');
+    });
   });
 }

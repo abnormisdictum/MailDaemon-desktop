@@ -50,6 +50,18 @@ class Store {
   Set<String> get collapsed => (_prefs.getStringList('collapsed') ?? const []).toSet();
   Future<void> setCollapsed(Set<String> v) => _prefs.setStringList('collapsed', v.toList());
 
+  /// How the message list is filtered and ordered.
+  String get listShow => _prefs.getString('list_show') ?? '';
+  String get listSort => _prefs.getString('list_sort') ?? 'date-desc';
+  bool get listGrouped => _prefs.getBool('list_grouped') ?? true;
+  bool get listThreaded => _prefs.getBool('list_threaded') ?? false;
+  Future<void> setListPrefs({required String show, required String sort, required bool grouped, required bool threaded}) async {
+    await _prefs.setString('list_show', show);
+    await _prefs.setString('list_sort', sort);
+    await _prefs.setBool('list_grouped', grouped);
+    await _prefs.setBool('list_threaded', threaded);
+  }
+
   bool get closeToTray => _prefs.getBool('close_to_tray') ?? false;
   Future<void> setCloseToTray(bool v) => _prefs.setBool('close_to_tray', v);
 

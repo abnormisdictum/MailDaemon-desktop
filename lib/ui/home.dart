@@ -9,6 +9,7 @@ import 'ai.dart';
 import 'compose.dart';
 import 'reader.dart';
 import 'sidebar.dart';
+import '../threads.dart';
 import 'util.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -149,7 +150,7 @@ class _ListPaneState extends State<ListPane> {
     }
   }
 
-  void _menu(Offset pos, MessageSummary msg) {
+  void _menu(Offset pos, MessageSummary msg, {List<String> thread = const []}) {
     final ids = m.selected.contains(msg.id) ? m.selected.toList() : [msg.id];
     final msgs = _msgs(ids);
     final one = ids.length == 1;
@@ -157,6 +158,13 @@ class _ListPaneState extends State<ListPane> {
     final allStarred = msgs.isNotEmpty && msgs.every((x) => x.starred);
     final canMove = m.accounts.any((a) => a.imap && msgs.any((x) => x.accountId == a.id));
     showActions(context, pos, [
+      if (thread.length > 1 && one) ...[
+        MenuAction('Mark conversation as read', Icons.mark_email_read_outlined, () => _run('seen', thread)),
+        MenuAction('Mark conversation as unread', Icons.mark_email_unread_outlined, () => _run('unseen', thread)),
+        MenuAction('Select conversation', Icons.checklist, () => m.toggleSelectedAll(thread)),
+        MenuAction('Delete conversation…', Icons.delete_sweep_outlined, () => _delete(thread), danger: true),
+        const MenuAction.divider(),
+      ],
       if (one) MenuAction('Open', Icons.drafts_outlined, () => m.open(msg.id)),
       if (one) MenuAction('Reply', Icons.reply, () => _reply(msg, all: false)),
       if (one) MenuAction('Reply all', Icons.reply_all, () => _reply(msg, all: true)),
@@ -177,6 +185,150 @@ class _ListPaneState extends State<ListPane> {
       const MenuAction.divider(),
       MenuAction('Delete…', Icons.delete_outline, () => _delete(ids), danger: true),
     ]);
+  }
+
+  static const _sorts = [
+    ('date-desc', 'Newest first'),
+    ('date-asc', 'Oldest first'),
+    ('from-asc', 'Sender A–Z'),
+    ('from-desc', 'Sender Z–A'),
+    ('subject-asc', 'Subject A–Z'),
+    ('subject-desc', 'Subject Z–A'),
+    ('size-desc', 'Largest first'),
+    ('size-asc', 'Smallest first'),
+  ];
+  static const _shows = {'': 'All messages', 'unread': 'Unread', 'read': 'Read', 'attachments': 'With attachments'};
+
+  final Set<String> _open = {}; // conversations shown expanded (by first message)
+
+  Future<void> _filterDialog() async {
+    var show = m.show;
+    final from = TextEditingController(text: m.fromFilter);
+    var since = m.since, until = m.until;
+    Future<String> pick(BuildContext c, String current) async {
+      final now = DateTime.now();
+      final d = await showDatePicker(
+        context: c,
+        initialDate: DateTime.tryParse(current) ?? now,
+        firstDate: DateTime(1990),
+        lastDate: DateTime(now.year + 1, 12, 31),
+      );
+      return d == null ? current : '${d.year}-${two(d.month)}-${two(d.day)}';
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: const Text('Filter messages'),
+          content: SizedBox(
+            width: 380,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              DropdownButtonFormField<String>(
+                key: ValueKey(show),
+                initialValue: show,
+                decoration: const InputDecoration(labelText: 'Show', border: OutlineInputBorder(), isDense: true),
+                items: [for (final e in _shows.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                onChanged: (v) => set(() => show = v ?? ''),
+              ),
+              const SizedBox(height: 12),
+              TextField(controller: from, decoration: const InputDecoration(labelText: 'From', hintText: 'Name or address', border: OutlineInputBorder(), isDense: true)),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.event, size: 18),
+                    label: Text(since.isEmpty ? 'Since' : 'Since $since', overflow: TextOverflow.ellipsis),
+                    onPressed: () async {
+                      final v = await pick(c, since);
+                      set(() => since = v);
+                    },
+                  ),
+                ),
+                if (since.isNotEmpty) IconButton(tooltip: 'Clear', icon: const Icon(Icons.close, size: 16), onPressed: () => set(() => since = '')),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.event, size: 18),
+                    label: Text(until.isEmpty ? 'Until' : 'Until $until', overflow: TextOverflow.ellipsis),
+                    onPressed: () async {
+                      final v = await pick(c, until);
+                      set(() => until = v);
+                    },
+                  ),
+                ),
+                if (until.isNotEmpty) IconButton(tooltip: 'Clear', icon: const Icon(Icons.close, size: 16), onPressed: () => set(() => until = '')),
+              ]),
+            ]),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                m.clearFilters();
+                Navigator.pop(c, false);
+              },
+              child: const Text('Clear'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Apply')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) m.setView(show: show, from: from.text, since: since, until: until);
+  }
+
+  Widget _bar(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final shown = m.sections.fold<int>(0, (n, s) => n + s.items.length);
+    final n = m.selected.length;
+    final all = shown > 0 && n >= shown;
+    Widget toggle(String tip, IconData icon, bool on, VoidCallback f) => IconButton(
+          tooltip: tip,
+          isSelected: on,
+          icon: Icon(icon),
+          style: on ? IconButton.styleFrom(backgroundColor: scheme.secondaryContainer) : null,
+          onPressed: f,
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 0, 10, 2),
+      child: Row(children: [
+        Checkbox(
+          tristate: true,
+          value: n == 0 ? false : (all ? true : null),
+          onChanged: shown == 0 ? null : (_) => n > 0 ? m.clearSelection() : m.selectAllVisible(),
+        ),
+        toggle(m.filtering ? 'Filters (active)' : 'Filter', Icons.filter_list, m.filtering, _filterDialog),
+        Builder(
+          builder: (c) => IconButton(
+            tooltip: 'Sort: ${_sorts.firstWhere((x) => x.$1 == m.sort, orElse: () => _sorts.first).$2}',
+            icon: const Icon(Icons.sort),
+            onPressed: () => showActions(context, anchorOf(c), [
+              for (final (v, label) in _sorts) MenuAction(label, null, () => m.setView(sort: v), checked: m.sort == v),
+            ]),
+          ),
+        ),
+        toggle(m.grouped ? 'Grouped by starred and importance: show one list' : 'One list: group by starred and importance', m.grouped ? Icons.view_agenda_outlined : Icons.format_list_bulleted, m.grouped,
+            () => m.setView(grouped: !m.grouped)),
+        toggle(m.threaded ? 'Conversations: show every message separately' : 'Group messages of the same conversation', Icons.forum_outlined, m.threaded, () => m.setView(threaded: !m.threaded)),
+        const Spacer(),
+        Text('${m.totalMatching} message${m.totalMatching == 1 ? '' : 's'}', style: Theme.of(context).textTheme.bodySmall),
+      ]),
+    );
+  }
+
+  Widget _chips(BuildContext context) {
+    Widget chip(String label, VoidCallback clear) => InputChip(label: Text(label), visualDensity: VisualDensity.compact, onDeleted: clear);
+    final chips = <Widget>[
+      if (m.tag != null) chip('Tag: ${m.tag}', () => m.pickFolder(mailbox: m.mailboxId)),
+      if (m.mailboxId == null && m.accountId != null) chip('Account: ${m.title.replaceFirst('All mail · ', '')}', () => m.pickFolder()),
+      if (m.show.isNotEmpty) chip(_shows[m.show] ?? m.show, () => m.setView(show: '')),
+      if (m.fromFilter.isNotEmpty) chip('From: ${m.fromFilter}', () => m.setView(from: '')),
+      if (m.since.isNotEmpty) chip('Since ${m.since}', () => m.setView(since: '')),
+      if (m.until.isNotEmpty) chip('Until ${m.until}', () => m.setView(until: '')),
+    ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    return Padding(padding: const EdgeInsets.fromLTRB(10, 0, 10, 4), child: Align(alignment: Alignment.centerLeft, child: Wrap(spacing: 6, runSpacing: 2, children: chips)));
   }
 
   @override
@@ -246,29 +398,10 @@ class _ListPaneState extends State<ListPane> {
                 onSubmitted: m.setSearch,
               ),
             ),
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: 'Unread only',
-              isSelected: m.unreadOnly,
-              icon: const Icon(Icons.mark_email_unread_outlined),
-              selectedIcon: const Icon(Icons.mark_email_unread),
-              onPressed: () => m.setFilters(unread: !m.unreadOnly),
-            ),
-            IconButton(
-              tooltip: 'Starred only',
-              isSelected: m.starredOnly,
-              icon: const Icon(Icons.star_border),
-              selectedIcon: const Icon(Icons.star),
-              onPressed: () => m.setFilters(starred: !m.starredOnly),
-            ),
-            IconButton(
-              tooltip: 'With attachments',
-              isSelected: m.attachmentsOnly,
-              icon: const Icon(Icons.attach_file),
-              onPressed: () => m.setFilters(attachments: !m.attachmentsOnly),
-            ),
           ]),
         ),
+        _bar(context),
+        _chips(context),
         if (m.listLoading) const LinearProgressIndicator(minHeight: 2),
         if (m.listError.isNotEmpty) Padding(padding: const EdgeInsets.all(8), child: Text(m.listError, style: TextStyle(color: scheme.error))),
         Expanded(child: _body(context)),
@@ -283,26 +416,62 @@ class _ListPaneState extends State<ListPane> {
     }
     final rows = <Widget>[];
     for (final s in shown) {
-      rows.add(InkWell(
-        onTap: () => m.toggleSection(s),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-          child: Row(children: [
-            Icon(s.open ? Icons.expand_more : Icons.chevron_right, size: 18),
-            const SizedBox(width: 4),
-            Text('${s.title} (${s.total})', style: Theme.of(context).textTheme.labelLarge),
-          ]),
-        ),
-      ));
-      if (!s.open) continue;
-      for (final msg in s.items) {
-        rows.add(_Tile(
-          model: m,
-          msg: msg,
-          selected: m.openId == msg.id,
-          checked: m.selected.contains(msg.id),
-          onMenu: (pos) => _menu(pos, msg),
+      if (m.grouped) {
+        rows.add(InkWell(
+          onTap: () => m.toggleSection(s),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Row(children: [
+              Icon(s.open ? Icons.expand_more : Icons.chevron_right, size: 18),
+              const SizedBox(width: 4),
+              Text('${s.title} (${s.total})', style: Theme.of(context).textTheme.labelLarge),
+            ]),
+          ),
         ));
+        if (!s.open) continue;
+      }
+      if (m.threaded) {
+        for (final t in buildThreads(s.items)) {
+          final multi = t.count > 1;
+          final key = t.head.id;
+          final open = multi && _open.contains(key);
+          rows.add(_Tile(
+            model: m,
+            msg: t.head,
+            selected: m.openId != null && t.ids.contains(m.openId),
+            checked: t.ids.every(m.selected.contains),
+            onCheck: () => m.toggleSelectedAll(t.ids),
+            onMenu: (pos) => _menu(pos, t.head, thread: t.ids),
+            count: t.count,
+            unread: t.unread,
+            expanded: open,
+            onToggle: multi ? () => setState(() => open ? _open.remove(key) : _open.add(key)) : null,
+          ));
+          if (open) {
+            for (final msg in t.messages.skip(1)) {
+              rows.add(_Tile(
+                model: m,
+                msg: msg,
+                selected: m.openId == msg.id,
+                checked: m.selected.contains(msg.id),
+                onCheck: () => m.toggleSelected(msg.id),
+                onMenu: (pos) => _menu(pos, msg),
+                indent: true,
+              ));
+            }
+          }
+        }
+      } else {
+        for (final msg in s.items) {
+          rows.add(_Tile(
+            model: m,
+            msg: msg,
+            selected: m.openId == msg.id,
+            checked: m.selected.contains(msg.id),
+            onCheck: () => m.toggleSelected(msg.id),
+            onMenu: (pos) => _menu(pos, msg),
+          ));
+        }
       }
       if (s.next.isNotEmpty) {
         rows.add(Padding(
@@ -318,16 +487,33 @@ class _ListPaneState extends State<ListPane> {
 }
 
 class _Tile extends StatelessWidget {
-  const _Tile({required this.model, required this.msg, required this.selected, required this.checked, required this.onMenu});
+  const _Tile({
+    required this.model,
+    required this.msg,
+    required this.selected,
+    required this.checked,
+    required this.onCheck,
+    required this.onMenu,
+    this.count = 1,
+    this.unread,
+    this.expanded = false,
+    this.onToggle,
+    this.indent = false,
+  });
   final AppModel model;
   final MessageSummary msg;
-  final bool selected, checked;
+  final bool selected, checked, expanded, indent;
+  final bool? unread; // for a conversation: any message unread
+  final int count;
+  final VoidCallback onCheck;
+  final VoidCallback? onToggle;
   final void Function(Offset) onMenu;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final bold = msg.seen ? FontWeight.normal : FontWeight.bold;
+    final isUnread = unread ?? !msg.seen;
+    final bold = isUnread ? FontWeight.bold : FontWeight.normal;
     return GestureDetector(
       onSecondaryTapDown: (d) => onMenu(d.globalPosition),
       child: Material(
@@ -335,13 +521,32 @@ class _Tile extends StatelessWidget {
         child: InkWell(
           onTap: () => model.open(msg.id),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
+            padding: EdgeInsets.fromLTRB(indent ? 30 : 4, 4, 10, 4),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Checkbox(value: checked, onChanged: (_) => model.toggleSelected(msg.id)),
+              Checkbox(value: checked, onChanged: (_) => onCheck()),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(child: Text(msg.sender, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: bold))),
+                    if (onToggle != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: onToggle,
+                          child: Tooltip(
+                            message: expanded ? 'Hide the other messages of this conversation' : 'Show the $count messages of this conversation',
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(7, 1, 3, 1),
+                              decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Text('$count', style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.bold)),
+                                Icon(expanded ? Icons.expand_less : Icons.expand_more, size: 14),
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (msg.importance != 0)
                       Padding(
                         padding: const EdgeInsets.only(right: 4),
@@ -357,8 +562,7 @@ class _Tile extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Wrap(spacing: 4, children: [
-                        for (final t in msg.tags.take(4))
-                          Text('#$t', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.primary)),
+                        for (final t in msg.tags.take(4)) Text('#$t', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.primary)),
                       ]),
                     ),
                 ]),

@@ -68,18 +68,20 @@ Future<void> openLink(BuildContext context, String url) async {
 
 /// One entry of a context menu. A null action with no label is a divider.
 class MenuAction {
-  const MenuAction(this.label, this.icon, this.action, {this.danger = false, this.enabled = true}) : divider = false;
+  const MenuAction(this.label, this.icon, this.action, {this.danger = false, this.enabled = true, this.checked}) : divider = false;
   const MenuAction.divider()
       : label = '',
         icon = null,
         action = null,
         danger = false,
         enabled = false,
+        checked = null,
         divider = true;
   final String label;
   final IconData? icon;
   final VoidCallback? action;
   final bool danger, enabled, divider;
+  final bool? checked; // non-null: a check mark column instead of the icon
 }
 
 /// Shows a context menu at a screen position. The position is converted to
@@ -103,7 +105,10 @@ Future<void> showActions(BuildContext context, Offset global, List<MenuAction?> 
             enabled: items[i].enabled,
             height: 36,
             child: Row(children: [
-              Icon(items[i].icon, size: 18, color: items[i].danger ? scheme.error : null),
+              if (items[i].checked != null)
+                SizedBox(width: 18, child: items[i].checked! ? const Icon(Icons.check, size: 18) : null)
+              else
+                Icon(items[i].icon, size: 18, color: items[i].danger ? scheme.error : null),
               const SizedBox(width: 12),
               Flexible(child: Text(items[i].label, style: items[i].danger ? TextStyle(color: scheme.error) : null)),
             ]),

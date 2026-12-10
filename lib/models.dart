@@ -139,8 +139,12 @@ class MessageSummary {
     required this.starred,
     required this.importance,
     required this.tags,
+    this.messageId = '',
+    this.inReplyTo = '',
+    this.references = '',
   });
   final String id, accountId, mailboxId, subject, fromName, fromAddress, date, snippet;
+  final String messageId, inReplyTo, references; // the threading headers
   final bool hasAttachments, seen, starred;
   final int importance;
   final List<String> tags;
@@ -159,6 +163,9 @@ class MessageSummary {
         starred: _b(j, 'starred'),
         importance: _i(j, 'importance'),
         tags: ((j['tags'] as List?) ?? const []).map((e) => '$e').toList(),
+        messageId: _s(j, 'message_id'),
+        inReplyTo: _s(j, 'in_reply_to'),
+        references: _s(j, 'references'),
       );
 
   String get sender => fromName.isNotEmpty ? fromName : (fromAddress.isNotEmpty ? fromAddress : '(no sender)');

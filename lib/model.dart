@@ -47,9 +47,16 @@ class AppModel extends ChangeNotifier {
   String? tag;
   String? accountId; // all mail of one account
   String search = '';
-  bool unreadOnly = false;
-  bool starredOnly = false;
-  bool attachmentsOnly = false;
+  // Filters and order, like the web interface; show, sort, grouped and
+  // threaded are remembered.
+  late String show = store.listShow; // '', unread, read, attachments
+  late String sort = store.listSort; // date-desc, from-asc, …
+  late bool grouped = store.listGrouped; // sections by star and importance
+  late bool threaded = store.listThreaded; // conversations
+  String fromFilter = '';
+  String since = ''; // yyyy-mm-dd
+  String until = '';
+  int totalMatching = 0;
   List<Section> sections = [];
   final Set<String> selected = {};
   bool listLoading = false;
@@ -247,13 +254,22 @@ class AppModel extends ChangeNotifier {
         if (tag != null) 'tag': tag!,
         if (accountId != null && mailboxId == null) 'account': accountId!,
         if (search.trim().isNotEmpty) 'q': search.trim(),
-        if (unreadOnly) 'unread': '1',
-        if (attachmentsOnly) 'attachments': '1',
+        if (show == 'unread') 'unread': '1',
+        if (show == 'read') 'unread': '0',
+        if (show == 'attachments') 'attachments': '1',
+        if (fromFilter.trim().isNotEmpty) 'from': fromFilter.trim(),
+        if (since.isNotEmpty) 'since': since,
+        if (until.isNotEmpty) 'until': until,
+        'sort': sort.split('-').first,
+        'order': sort.split('-').last,
         'limit': '50',
       };
 
+  /// Whether a filter beyond the folder and search is on.
+  bool get filtering => show.isNotEmpty || fromFilter.isNotEmpty || since.isNotEmpty || until.isNotEmpty;
+
   List<Section> _newSections() {
-    if (starredOnly) return [Section('starred', 'Starred', {'starred': '1'})];
+    if (!grouped) return [Section('all', 'Messages', {})];
     return [
       Section('starred', 'Starred', {'starred': '1'}),
       Section('important', 'Important', {'starred': '0', 'importance': '1'}),
@@ -283,6 +299,7 @@ class AppModel extends ChangeNotifier {
       }));
       if (gen != _listGen) return;
       sections = fresh;
+      totalMatching = fresh.fold(0, (n, s) => n + s.total);
       final ids = {for (final s in sections) ...s.items.map((m) => m.id)};
       selected.removeWhere((id) => !ids.contains(id));
     } on ApiException catch (e) {
@@ -332,13 +349,23 @@ class AppModel extends ChangeNotifier {
     loadList();
   }
 
-  void setFilters({bool? unread, bool? starred, bool? attachments}) {
-    unreadOnly = unread ?? unreadOnly;
-    starredOnly = starred ?? starredOnly;
-    attachmentsOnly = attachments ?? attachmentsOnly;
+  /// Changes the filters or the order and reloads the list. Null leaves a
+  /// value as it is; the remembered ones are saved.
+  void setView({String? show, String? sort, bool? grouped, bool? threaded, String? from, String? since, String? until}) {
+    this.show = show ?? this.show;
+    this.sort = sort ?? this.sort;
+    this.grouped = grouped ?? this.grouped;
+    this.threaded = threaded ?? this.threaded;
+    fromFilter = from ?? fromFilter;
+    this.since = since ?? this.since;
+    this.until = until ?? this.until;
+    store.setListPrefs(show: this.show, sort: this.sort, grouped: this.grouped, threaded: this.threaded);
     selected.clear();
+    notifyListeners();
     loadList();
   }
+
+  void clearFilters() => setView(show: '', from: '', since: '', until: '');
 
   String get title {
     if (tag != null) return '#$tag';
@@ -420,6 +447,7 @@ class AppModel extends ChangeNotifier {
               id: m.id, accountId: m.accountId, mailboxId: m.mailboxId, subject: m.subject, fromName: m.fromName,
               fromAddress: m.fromAddress, date: m.date, snippet: m.snippet, hasAttachments: m.hasAttachments,
               seen: seen, starred: m.starred, importance: m.importance, tags: m.tags,
+              messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references,
             )
           else
             m
@@ -437,6 +465,16 @@ class AppModel extends ChangeNotifier {
   }
 
   // ---- selection and actions ----
+
+  /// Selects or unselects a whole conversation.
+  void toggleSelectedAll(List<String> ids) {
+    if (ids.every(selected.contains)) {
+      selected.removeAll(ids);
+    } else {
+      selected.addAll(ids);
+    }
+    notifyListeners();
+  }
 
   void toggleSelected(String id) {
     if (!selected.remove(id)) selected.add(id);
