@@ -55,7 +55,17 @@ ThemeData buildTheme(String accent, Brightness b) {
     visualDensity: VisualDensity.compact,
     dividerTheme: const DividerThemeData(space: 1, thickness: 1),
     listTileTheme: const ListTileThemeData(dense: true, minLeadingWidth: 24, horizontalTitleGap: 10),
-    iconTheme: const IconThemeData(size: 20),
+    iconTheme: IconThemeData(size: 20, color: scheme.onSurfaceVariant),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled)
+            ? scheme.onSurface.withValues(alpha: .38)
+            : s.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.onSurfaceVariant),
+      ),
+    ),
+    scaffoldBackgroundColor: scheme.surface,
     tooltipTheme: const TooltipThemeData(waitDuration: Duration(milliseconds: 500)),
     scrollbarTheme: ScrollbarThemeData(thickness: WidgetStateProperty.all(8), radius: const Radius.circular(4)),
   );

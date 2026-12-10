@@ -187,7 +187,7 @@ class Sidebar extends StatelessWidget {
       }
     }
     void go(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-    Widget nav(IconData icon, String tip, VoidCallback onTap) => IconButton(tooltip: tip, icon: Icon(icon), onPressed: onTap);
+    Widget nav(IconData icon, String tip, VoidCallback onTap) => IconButton(tooltip: tip, icon: Icon(icon, color: Theme.of(context).colorScheme.onSurfaceVariant), onPressed: onTap);
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       child: SafeArea(

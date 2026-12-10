@@ -7,6 +7,10 @@ import 'package:window_manager/legacy.dart';
 
 import 'model.dart';
 
+/// Windows and macOS draw their own title bar (see ui/titlebar.dart).
+bool get isMac => Platform.isMacOS;
+bool get customTitleBar => Platform.isWindows || Platform.isMacOS;
+
 /// The native window (size, position, title, close behaviour) and the tray
 /// icon. Every call is guarded: a missing tray on some Linux desktops must
 /// not stop the app.
@@ -27,6 +31,7 @@ class WindowService with WindowListener, TrayListener {
         minimumSize: const Size(520, 420),
         center: !sane,
         title: 'MailDaemon',
+        titleBarStyle: customTitleBar ? TitleBarStyle.hidden : TitleBarStyle.normal,
       );
       await windowManager.waitUntilReadyToShow(options, () async {
         if (sane) await windowManager.setPosition(Offset(b[0], b[1]));

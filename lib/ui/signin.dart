@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../model.dart';
+import 'brand.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key, required this.model});
@@ -59,6 +60,8 @@ class _SignInScreenState extends State<SignInScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Center(child: BrandMark(size: 56)),
+                const SizedBox(height: 12),
                 Text(needServer ? 'MailDaemon' : m.boot.instanceName,
                     style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
                 const SizedBox(height: 4),

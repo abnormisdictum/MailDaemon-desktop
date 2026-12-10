@@ -6,6 +6,7 @@ import 'theme.dart';
 import 'ui/home.dart';
 import 'window.dart';
 import 'ui/signin.dart';
+import 'ui/titlebar.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +31,9 @@ class MailDaemonApp extends StatelessWidget {
         theme: buildTheme(model.accent, Brightness.light),
         darkTheme: buildTheme(model.accent, Brightness.dark),
         themeMode: themeModeOf(model.themeMode),
+        builder: (context, child) => customTitleBar
+            ? Column(children: [TitleBar(model: model), Expanded(child: child ?? const SizedBox())])
+            : (child ?? const SizedBox()),
         home: switch (model.phase) {
           Phase.loading => const Scaffold(body: Center(child: CircularProgressIndicator())),
           Phase.signedIn => HomeScreen(model: model),
