@@ -83,12 +83,15 @@ jobs:
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libjsoncpp-dev libnotify-dev
 
       - name: Build
-        env:
-          # A plugin's bundled JSON header trips newer clang under -Werror; gcc is fine.
-          CC: ${{ matrix.name == 'linux' && 'gcc' || '' }}
-          CXX: ${{ matrix.name == 'linux' && 'g++' || '' }}
         run: |
           flutter pub get
+          if [ "${{ matrix.name }}" = linux ]; then
+            # flutter_secure_storage_linux bundles a JSON header that newer clang
+            # rejects under its own -Werror. Drop that flag for the CI build only.
+            f=linux/flutter/ephemeral/.plugin_symlinks/flutter_secure_storage_linux/linux/CMakeLists.txt
+            grep -n "Werror" "$f" || true
+            sed -i 's/-Werror//g' "$f"
+          fi
           flutter build ${{ matrix.name }} --release
 
       - name: Package (Linux)
