@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../model.dart';
+import 'page.dart';
 import 'util.dart';
 
 /// Organization administration: people and the activity log.
@@ -13,12 +14,17 @@ class AdminPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Administration'),
-          bottom: const TabBar(tabs: [Tab(icon: Icon(Icons.group_outlined), text: 'People'), Tab(icon: Icon(Icons.history), text: 'Activity')]),
+      child: AppPage(
+        title: 'Administration',
+        below: const Align(
+          alignment: Alignment.centerLeft,
+          child: TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [Tab(icon: Icon(Icons.group_outlined), text: 'People'), Tab(icon: Icon(Icons.history), text: 'Activity')],
+          ),
         ),
-        body: TabBarView(children: [_Users(model: model), _Audit(model: model)]),
+        child: TabBarView(children: [_Users(model: model), _Audit(model: model)]),
       ),
     );
   }
@@ -120,11 +126,13 @@ class _UsersState extends State<_Users> {
   @override
   Widget build(BuildContext context) {
     final users = _users;
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(onPressed: () => _edit(null), icon: const Icon(Icons.person_add_alt), label: const Text('Add person')),
-      body: users == null
-          ? Center(child: _error.isEmpty ? const CircularProgressIndicator() : Text(_error))
-          : ListView(padding: const EdgeInsets.only(bottom: 80), children: [
+    return users == null
+        ? Center(child: _error.isEmpty ? const CircularProgressIndicator() : Text(_error))
+        : ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Align(alignment: Alignment.centerRight, child: FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.person_add_alt, size: 18), label: const Text('Add person'))),
+              ),
               for (final u in users)
                 ListTile(
                   leading: Icon(u['role'] == 'tenant_admin' ? Icons.admin_panel_settings_outlined : Icons.person_outline),
@@ -162,8 +170,7 @@ class _UsersState extends State<_Users> {
                           ],
                         ),
                 ),
-            ]),
-    );
+            ]);
   }
 }
 

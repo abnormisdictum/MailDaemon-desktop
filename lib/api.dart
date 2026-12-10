@@ -211,6 +211,13 @@ class Api {
   Future<BulkResult> bulk(List<String> ids, String type, {Map<String, Object?> extra = const {}}) async =>
       BulkResult.fromJson(_obj(await _json('POST', '/mail/messages/bulk', body: {'type': type, ...extra, 'ids': ids})));
 
+  /// One action on every message matching a filter (the list's filters).
+  Future<BulkResult> bulkFilter(Map<String, String> filter, String type, {Map<String, Object?> extra = const {}}) async =>
+      BulkResult.fromJson(_obj(await _json('POST', '/mail/messages/bulk', body: {'type': type, ...extra, 'filter': filter})));
+
+  Future<void> renameFolder(String id, String name) => _json('PATCH', '/mail/mailboxes/$id', body: {'name': name});
+  Future<void> deleteFolder(String id) => _json('DELETE', '/mail/mailboxes/$id');
+
   Future<Mailbox> createFolder(String accountId, String parentId, String name) async => Mailbox.fromJson(
       _obj(await _json('POST', '/mail/mailboxes', body: {'account_id': accountId, 'parent_id': parentId, 'name': name})));
 

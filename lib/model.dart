@@ -45,6 +45,7 @@ class AppModel extends ChangeNotifier {
   // What the list shows.
   String? mailboxId; // null with no tag: everything
   String? tag;
+  String? accountId; // all mail of one account
   String search = '';
   bool unreadOnly = false;
   bool starredOnly = false;
@@ -244,6 +245,7 @@ class AppModel extends ChangeNotifier {
   Map<String, String> get _base => {
         if (mailboxId != null) 'mailbox': mailboxId!,
         if (tag != null) 'tag': tag!,
+        if (accountId != null && mailboxId == null) 'account': accountId!,
         if (search.trim().isNotEmpty) 'q': search.trim(),
         if (unreadOnly) 'unread': '1',
         if (attachmentsOnly) 'attachments': '1',
@@ -315,9 +317,10 @@ class AppModel extends ChangeNotifier {
 
   // ---- choosing what to look at ----
 
-  void pickFolder({String? mailbox, String? tagName}) {
+  void pickFolder({String? mailbox, String? tagName, String? account}) {
     mailboxId = mailbox;
     tag = tagName;
+    accountId = account;
     selected.clear();
     notifyListeners();
     loadList();
@@ -339,6 +342,10 @@ class AppModel extends ChangeNotifier {
 
   String get title {
     if (tag != null) return '#$tag';
+    if (mailboxId == null && accountId != null) {
+      final a = accounts.where((a) => a.id == accountId);
+      return a.isEmpty ? 'All mail' : 'All mail · ${a.first.label}';
+    }
     if (mailboxId == null) return 'All mail';
     final m = mailboxes.where((m) => m.id == mailboxId);
     if (m.isEmpty) return 'Mail';
@@ -491,6 +498,24 @@ class AppModel extends ChangeNotifier {
     } on ApiException catch (e) {
       return e.message;
     }
+  }
+
+  /// Marks every unread message of a folder as read, here and on the server.
+  Future<String?> markAllRead(Mailbox b) async {
+    try {
+      await api.bulkFilter({'mailbox': b.id, 'unread': '1'}, 'seen');
+      await refreshAll();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    }
+  }
+
+  Future<void> syncAccountNow(MailAccount a) async {
+    try {
+      await api.syncAccount(a.id);
+    } catch (_) {}
+    await refreshAll();
   }
 
   Future<void> syncNow() async {

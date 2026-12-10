@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../model.dart';
+import 'page.dart';
 import 'util.dart';
 
 const _textOps = {
@@ -48,8 +49,9 @@ const _actionTypes = {
 
 /// Mail rules: what happens to mail as it arrives.
 class RulesPage extends StatefulWidget {
-  const RulesPage({super.key, required this.model});
+  const RulesPage({super.key, required this.model, this.seed});
   final AppModel model;
+  final Map<String, dynamic>? seed; // a rule to start from (not saved yet)
   @override
   State<RulesPage> createState() => _RulesPageState();
 }
@@ -64,6 +66,22 @@ class _RulesPageState extends State<RulesPage> {
   void initState() {
     super.initState();
     _load();
+    if (widget.seed != null) WidgetsBinding.instance.addPostFrameCallback((_) => _edit(widget.seed));
+  }
+
+  Future<void> _move(int i, int d) async {
+    final list = _rules;
+    if (list == null) return;
+    final ids = [for (final r in list) '${r['id']}'];
+    final t = ids[i];
+    ids[i] = ids[i + d];
+    ids[i + d] = t;
+    try {
+      await m.api.sendJson('POST', '/mail/rules/order', {'ids': ids});
+      await _load();
+    } on ApiException catch (e) {
+      if (mounted) snack(context, e.message);
+    }
   }
 
   Future<void> _load() async {
@@ -123,26 +141,28 @@ class _RulesPageState extends State<RulesPage> {
   @override
   Widget build(BuildContext context) {
     final rules = _rules;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Rules')),
-      floatingActionButton: FloatingActionButton.extended(onPressed: () => _edit(null), icon: const Icon(Icons.add), label: const Text('New rule')),
-      body: rules == null
+    return AppPage(
+      title: 'Rules',
+      actions: [FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.add, size: 18), label: const Text('New rule'))],
+      child: rules == null
           ? Center(child: _error.isEmpty ? const CircularProgressIndicator() : Text(_error))
           : rules.isEmpty
-              ? const Center(child: Text('No rules yet. Rules sort mail as it arrives: tag, move, star, mark as read.'))
-              : ListView(padding: const EdgeInsets.only(bottom: 80), children: [
-                  for (final r in rules)
+              ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('No rules yet. Rules sort mail as it arrives: tag, move, star, mark as read.', textAlign: TextAlign.center)))
+              : ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+                  for (var i = 0; i < rules.length; i++)
                     ListTile(
-                      leading: Switch(value: r['enabled'] == true, onChanged: (v) => _toggle(r, v)),
+                      leading: Switch(value: rules[i]['enabled'] == true, onChanged: (v) => _toggle(rules[i], v)),
                       title: Row(children: [
-                        Flexible(child: Text('${r['name']}', overflow: TextOverflow.ellipsis)),
-                        if (r['created_by'] == 'ai') const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.auto_awesome, size: 14)),
+                        Flexible(child: Text('${rules[i]['name']}', overflow: TextOverflow.ellipsis)),
+                        if (rules[i]['created_by'] == 'ai') const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.auto_awesome, size: 14)),
                       ]),
-                      subtitle: Text('${r['description'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${rules[i]['description'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        IconButton(tooltip: 'Run on existing mail', icon: const Icon(Icons.play_arrow), onPressed: () => _run(r)),
-                        IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(r)),
-                        IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(r)),
+                        IconButton(tooltip: 'Move up', icon: const Icon(Icons.arrow_upward, size: 18), onPressed: i == 0 ? null : () => _move(i, -1)),
+                        IconButton(tooltip: 'Move down', icon: const Icon(Icons.arrow_downward, size: 18), onPressed: i == rules.length - 1 ? null : () => _move(i, 1)),
+                        IconButton(tooltip: 'Run on existing mail', icon: const Icon(Icons.play_arrow), onPressed: () => _run(rules[i])),
+                        IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(rules[i])),
+                        IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(rules[i])),
                       ]),
                     ),
                 ]),
@@ -311,7 +331,7 @@ class _RuleEditorState extends State<_RuleEditor> {
       padding: const EdgeInsets.all(18),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Text(widget.rule == null ? 'New rule' : 'Edit rule', style: Theme.of(context).textTheme.titleLarge),
+          Text(widget.rule?['id'] == null ? 'New rule' : 'Edit rule', style: Theme.of(context).textTheme.titleLarge),
           const Spacer(),
           IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
         ]),

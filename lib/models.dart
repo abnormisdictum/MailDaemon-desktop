@@ -52,19 +52,61 @@ class SessionInfo {
 }
 
 class MailAccount {
-  MailAccount(this.id, this.name, this.email, this.lastSyncError);
+  MailAccount(this.raw)
+      : id = _s(raw, 'id'),
+        name = _s(raw, 'name'),
+        email = _s(raw, 'email'),
+        lastSyncError = _s(raw, 'last_sync_error');
+  final Map<String, dynamic> raw;
   final String id, name, email, lastSyncError;
-  factory MailAccount.fromJson(Map<String, dynamic> j) =>
-      MailAccount(_s(j, 'id'), _s(j, 'name'), _s(j, 'email'), _s(j, 'last_sync_error'));
+  factory MailAccount.fromJson(Map<String, dynamic> j) => MailAccount(j);
   String get label => name.isNotEmpty ? name : email;
+  bool get imap => _s(raw, 'in_protocol') == 'imap';
+  bool get oauth => _s(raw, 'auth_method') == 'oauth_microsoft';
+  String get host => _s(raw, 'in_host');
+  int get pending => _i(raw, 'pending_changes');
+  String get pendingError => _s(raw, 'pending_changes_error');
+  bool get dueSoon => _b(raw, 'changes_due_soon');
+  bool get syncRequested => _b(raw, 'sync_requested');
+  bool get syncEnabled => _b(raw, 'sync_enabled');
+  String get lastOk => _s(raw, 'last_sync_ok_at');
+
+  /// The sync state in words and whether it is a problem (null: not one).
+  (String, bool?) get status {
+    if (pending > 0 && dueSoon) {
+      return (pendingError.isNotEmpty ? 'Retrying $pending change(s) on the server…' : 'Applying $pending change(s) on the server…', false);
+    }
+    if (pendingError.isNotEmpty) return ('$pending change(s) not applied on the server: $pendingError', true);
+    if (pending > 0) return ('$pending change(s) waiting for the server', null);
+    if (syncRequested) return ('Syncing…', null);
+    if (lastSyncError.isNotEmpty) {
+      final warn = lastSyncError.startsWith('Skipped');
+      return (warn ? lastSyncError : 'Sync failed: $lastSyncError', !warn);
+    }
+    if (!syncEnabled) return ('Automatic sync is off', null);
+    return (lastOk.isEmpty ? 'Waiting for first sync' : 'Synced ${ago(lastOk)}', null);
+  }
+}
+
+/// "5 minutes ago".
+String ago(String iso) {
+  final d = DateTime.tryParse(iso);
+  if (d == null) return '';
+  final s = DateTime.now().difference(d).inSeconds;
+  if (s < 60) return 'just now';
+  if (s < 3600) return '${s ~/ 60} min ago';
+  if (s < 86400) return '${s ~/ 3600} h ago';
+  return '${s ~/ 86400} d ago';
 }
 
 class Mailbox {
-  Mailbox(this.id, this.accountId, this.name, this.delimiter, this.role, this.total, this.unseen);
+  Mailbox(this.id, this.accountId, this.name, this.delimiter, this.role, this.total, this.unseen, {this.local = false});
   final String id, accountId, name, delimiter, role;
   final int total, unseen;
+  final bool local;
   factory Mailbox.fromJson(Map<String, dynamic> j) => Mailbox(_s(j, 'id'), _s(j, 'account_id'), _s(j, 'name'),
-      _s(j, 'delimiter'), _s(j, 'role'), _i(j, 'total'), _i(j, 'unseen'));
+      _s(j, 'delimiter'), _s(j, 'role'), _i(j, 'total'), _i(j, 'unseen'), local: _b(j, 'local'));
+  String get path => role == 'inbox' ? 'Inbox' : name;
 
   String get label {
     if (role == 'inbox') return 'Inbox';
@@ -225,4 +267,62 @@ class BulkResult {
 class SseEvent {
   SseEvent(this.name, this.data);
   final String name, data;
+}
+
+/// A folder in an account's tree: its depth and whether it has subfolders.
+class TreeRow {
+  TreeRow(this.box, this.depth, this.hasKids);
+  final Mailbox box;
+  final int depth;
+  final bool hasKids;
+}
+
+int _roleRank(String role) => switch (role) {
+      'inbox' => 0,
+      'drafts' => 1,
+      'sent' => 2,
+      'archive' => 3,
+      'junk' => 4,
+      'trash' => 5,
+      _ => 6,
+    };
+
+/// Sorts an account's folders into a tree: special folders first, then by
+/// name, children under their parents. Subfolders of a folded folder are
+/// left out when [folded] says so.
+List<TreeRow> folderTree(List<Mailbox> boxes, {bool Function(String id)? folded}) {
+  final byName = {for (final b in boxes) b.name: b};
+  Mailbox? parentOf(Mailbox b) {
+    if (b.delimiter.isEmpty) return null;
+    final i = b.name.lastIndexOf(b.delimiter);
+    return i > 0 ? byName[b.name.substring(0, i)] : null;
+  }
+
+  final kids = <String, List<Mailbox>>{};
+  final roots = <Mailbox>[];
+  for (final b in boxes) {
+    final p = parentOf(b);
+    if (p != null) {
+      kids.putIfAbsent(p.id, () => []).add(b);
+    } else {
+      roots.add(b);
+    }
+  }
+  int order(Mailbox a, Mailbox b) {
+    final r = _roleRank(a.role) - _roleRank(b.role);
+    return r != 0 ? r : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  }
+
+  final out = <TreeRow>[];
+  void walk(List<Mailbox> list, int depth) {
+    list.sort(order);
+    for (final b in list) {
+      final k = kids[b.id] ?? const <Mailbox>[];
+      out.add(TreeRow(b, depth, k.isNotEmpty));
+      if (k.isNotEmpty && !(folded?.call(b.id) ?? false)) walk(List.of(k), depth + 1);
+    }
+  }
+
+  walk(roots, 0);
+  return out;
 }

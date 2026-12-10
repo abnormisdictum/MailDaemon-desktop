@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../model.dart';
+import 'page.dart';
 import 'util.dart';
 
 /// Your password, two-step verification and signed-in devices.
@@ -160,14 +161,12 @@ class _SecurityPageState extends State<SecurityPage> {
   @override
   Widget build(BuildContext context) {
     final sec = _sec;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Security')),
-      body: sec == null
+    return AppPage(
+      title: 'Security',
+      maxWidth: 760,
+      child: sec == null
           ? Center(child: _error.isEmpty ? const CircularProgressIndicator() : Text(_error))
-          : Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: ListView(padding: const EdgeInsets.all(20), children: [
+          : ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
                   Text('Password', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(onPressed: _changePassword, icon: const Icon(Icons.password), label: const Text('Change password'))),
@@ -235,8 +234,6 @@ class _SecurityPageState extends State<SecurityPage> {
                             ),
                     ),
                 ]),
-              ),
-            ),
     );
   }
 }

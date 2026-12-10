@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../api.dart';
 import '../model.dart';
 import '../models.dart';
-import 'admin.dart';
+import 'actions.dart';
 import 'ai.dart';
 import 'compose.dart';
 import 'reader.dart';
-import 'rules.dart';
-import 'security.dart';
-import 'settings.dart';
+import 'sidebar.dart';
 import 'util.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -105,124 +104,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class Sidebar extends StatelessWidget {
-  const Sidebar({super.key, required this.model});
-  final AppModel model;
-
-  Widget _item(BuildContext context, {required IconData icon, required String label, int count = 0, required bool selected, required VoidCallback onTap}) {
-    return ListTile(
-      dense: true,
-      selected: selected,
-      leading: Icon(icon, size: 20),
-      title: Text(label, overflow: TextOverflow.ellipsis),
-      trailing: count > 0 ? Text('$count', style: const TextStyle(fontWeight: FontWeight.bold)) : null,
-      onTap: () {
-        onTap();
-        final s = Scaffold.maybeOf(context);
-        if (s != null && s.isDrawerOpen) Navigator.pop(context);
-      },
-    );
-  }
-
-  IconData _icon(String role) => switch (role) {
-        'inbox' => Icons.inbox_outlined,
-        'sent' => Icons.send_outlined,
-        'drafts' => Icons.drafts_outlined,
-        'trash' => Icons.delete_outline,
-        'junk' => Icons.report_gmailerrorred_outlined,
-        'archive' => Icons.archive_outlined,
-        _ => Icons.folder_outlined,
-      };
-
-  Widget _header(BuildContext context, String key, String label, {int count = 0}) {
-    final closed = model.isCollapsed(key);
-    return InkWell(
-      onTap: () => model.toggleCollapsed(key),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 12, 4),
-        child: Row(children: [
-          Icon(closed ? Icons.chevron_right : Icons.expand_more, size: 18),
-          const SizedBox(width: 2),
-          Expanded(
-            child: Text(label.toUpperCase(),
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(letterSpacing: 0.6, fontWeight: FontWeight.w700)),
-          ),
-          if (closed && count > 0) Text('$count', style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.bold)),
-        ]),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final m = model;
-    final children = <Widget>[
-      Padding(
-        padding: const EdgeInsets.all(10),
-        child: FilledButton.icon(
-          onPressed: () => showCompose(context, m, ComposeInit(accountId: m.accounts.isNotEmpty ? m.accounts.first.id : '')),
-          icon: const Icon(Icons.edit_outlined),
-          label: const Text('Compose'),
-        ),
-      ),
-      _item(context, icon: Icons.all_inbox_outlined, label: 'All mail', selected: m.mailboxId == null && m.tag == null, onTap: () => m.pickFolder()),
-    ];
-    for (final a in m.accounts) {
-      final boxes = m.mailboxes.where((b) => b.accountId == a.id).toList();
-      final unread = boxes.fold<int>(0, (x, b) => x + (b.role == 'inbox' ? b.unseen : 0));
-      children.add(_header(context, a.id, a.label, count: unread));
-      if (m.isCollapsed(a.id)) continue;
-      for (final b in boxes) {
-        children.add(_item(context,
-            icon: _icon(b.role), label: b.label, count: b.unseen, selected: m.mailboxId == b.id, onTap: () => m.pickFolder(mailbox: b.id)));
-      }
-    }
-    if (m.tags.isNotEmpty) {
-      children.add(_header(context, 'tags', 'Tags'));
-      if (!m.isCollapsed('tags')) {
-        for (final t in m.tags) {
-          children.add(_item(context, icon: Icons.sell_outlined, label: t.tag, count: t.count, selected: m.tag == t.tag, onTap: () => m.pickFolder(tagName: t.tag)));
-        }
-      }
-    }
-    void go(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-    Widget nav(IconData icon, String tip, VoidCallback onTap) => IconButton(tooltip: tip, icon: Icon(icon, color: Theme.of(context).colorScheme.onSurfaceVariant), onPressed: onTap);
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      child: SafeArea(
-        child: Column(children: [
-          Expanded(child: ListView(padding: EdgeInsets.zero, children: children)),
-          const Divider(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
-            child: Row(children: [
-              Icon(Icons.circle, size: 9, color: m.live ? Colors.green : Colors.grey),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Tooltip(
-                  message: m.live ? 'Live updates on' : 'Reconnecting…',
-                  child: Text(m.me?.user.email ?? '', overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
-                ),
-              ),
-            ]),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              nav(Icons.auto_awesome_outlined, 'Ask AI', () => go(AiPage(model: m))),
-              nav(Icons.rule_folder_outlined, 'Rules', () => go(RulesPage(model: m))),
-              nav(Icons.shield_outlined, 'Security', () => go(SecurityPage(model: m))),
-              if (m.me?.isAdmin ?? false) nav(Icons.admin_panel_settings_outlined, 'Administration', () => go(AdminPage(model: m))),
-              nav(Icons.settings_outlined, 'Settings', () => showSettings(context, m)),
-            ]),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
 class ListPane extends StatefulWidget {
   const ListPane({super.key, required this.model});
   final AppModel model;
@@ -235,38 +116,14 @@ class _ListPaneState extends State<ListPane> {
 
   AppModel get m => widget.model;
 
-  Future<void> _delete(List<String> ids) async {
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(ids.length == 1 ? 'Delete this message?' : 'Delete ${ids.length} messages?'),
-        content: const Text('Delete them only in MailDaemon, or on the mail server as well?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Keep')),
-          TextButton(onPressed: () => Navigator.pop(c, 'local'), child: const Text('Only in MailDaemon')),
-          FilledButton(onPressed: () => Navigator.pop(c, 'server'), child: const Text('Everywhere')),
-        ],
-      ),
-    );
-    if (choice == null) return;
-    final err = await m.act('delete', ids: ids, extra: {'from_server': choice == 'server'});
-    if (err != null && mounted) snack(context, err);
-  }
+  List<MessageSummary> _msgs(List<String> ids) => m.sections.expand((s) => s.items).where((x) => ids.contains(x.id)).toList();
 
-  Future<void> _move(List<String> ids) async {
-    final first = m.sections.expand((s) => s.items).where((x) => x.id == ids.first);
-    final account = first.isEmpty ? null : first.first.accountId;
-    final boxes = m.mailboxes.where((b) => account == null || b.accountId == account).toList();
-    final target = await showDialog<Mailbox>(
-      context: context,
-      builder: (c) => SimpleDialog(
-        title: const Text('Move to'),
-        children: [for (final b in boxes) SimpleDialogOption(onPressed: () => Navigator.pop(c, b), child: Text(b.label))],
-      ),
-    );
-    if (target == null) return;
-    final err = await m.act('move', ids: ids, extra: {'mailbox_id': target.id});
-    if (err != null && mounted) snack(context, err);
+  Future<void> _delete(List<String> ids) => deleteMessages(context, m, ids);
+
+  Future<void> _move(List<String> ids) {
+    final msgs = _msgs(ids);
+    return moveMessages(context, m, ids,
+        accountIds: {for (final x in msgs) x.accountId}, currentMailbox: msgs.length == 1 ? msgs.first.mailboxId : null);
   }
 
   Future<void> _run(String type, List<String> ids) async {
@@ -274,28 +131,52 @@ class _ListPaneState extends State<ListPane> {
     if (err != null && mounted) snack(context, err);
   }
 
-  void _menu(Offset pos, MessageSummary msg) async {
-    final ids = m.selected.contains(msg.id) ? m.selected.toList() : [msg.id];
-    final v = await showMenu<String>(
-      context: context,
-      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
-      items: const [
-        PopupMenuItem(value: 'seen', child: Text('Mark as read')),
-        PopupMenuItem(value: 'unseen', child: Text('Mark as unread')),
-        PopupMenuItem(value: 'star', child: Text('Star')),
-        PopupMenuItem(value: 'unstar', child: Text('Remove star')),
-        PopupMenuItem(value: 'move', child: Text('Move to…')),
-        PopupMenuItem(value: 'delete', child: Text('Delete…')),
-      ],
-    );
-    if (v == null) return;
-    if (v == 'delete') {
-      await _delete(ids);
-    } else if (v == 'move') {
-      await _move(ids);
-    } else {
-      await _run(v, ids);
+  Future<void> _reply(MessageSummary msg, {required bool all}) async {
+    try {
+      final d = await m.api.message(msg.id);
+      if (mounted) showCompose(context, m, ComposeInit.reply(d, m, all: all));
+    } on ApiException catch (e) {
+      if (mounted) snack(context, e.message);
     }
+  }
+
+  Future<void> _forward(MessageSummary msg) async {
+    try {
+      final d = await m.api.message(msg.id);
+      if (mounted) showCompose(context, m, ComposeInit.forward(d));
+    } on ApiException catch (e) {
+      if (mounted) snack(context, e.message);
+    }
+  }
+
+  void _menu(Offset pos, MessageSummary msg) {
+    final ids = m.selected.contains(msg.id) ? m.selected.toList() : [msg.id];
+    final msgs = _msgs(ids);
+    final one = ids.length == 1;
+    final allSeen = msgs.isNotEmpty && msgs.every((x) => x.seen);
+    final allStarred = msgs.isNotEmpty && msgs.every((x) => x.starred);
+    final canMove = m.accounts.any((a) => a.imap && msgs.any((x) => x.accountId == a.id));
+    showActions(context, pos, [
+      if (one) MenuAction('Open', Icons.drafts_outlined, () => m.open(msg.id)),
+      if (one) MenuAction('Reply', Icons.reply, () => _reply(msg, all: false)),
+      if (one) MenuAction('Reply all', Icons.reply_all, () => _reply(msg, all: true)),
+      if (one) MenuAction('Forward', Icons.forward, () => _forward(msg)),
+      if (one) const MenuAction.divider(),
+      if (!allSeen) MenuAction('Mark as read', Icons.mark_email_read_outlined, () => _run('seen', ids)),
+      if (allSeen || !one) MenuAction('Mark as unread', Icons.mark_email_unread_outlined, () => _run('unseen', ids)),
+      if (!allStarred) MenuAction('Star', Icons.star_border, () => _run('star', ids)),
+      if (allStarred || msgs.any((x) => x.starred)) MenuAction('Remove star', Icons.star_outline, () => _run('unstar', ids)),
+      MenuAction('Importance…', Icons.keyboard_double_arrow_up, () => setImportance(context, m, ids, current: one ? msg.importance : null)),
+      MenuAction('Tags…', Icons.sell_outlined, () => editTags(context, m, ids, current: one ? msg.tags : const [])),
+      if (canMove) MenuAction('Move to…', Icons.drive_file_move_outline, () => _move(ids)),
+      if (one && m.aiAvailable) MenuAction('Ask AI about this message', Icons.auto_awesome_outlined, () async {
+            m.open(msg.id);
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AiPage(model: m)));
+          }),
+      if (one) MenuAction('Download original', Icons.download_outlined, () => downloadOriginal(context, m, msg.id, msg.subject)),
+      const MenuAction.divider(),
+      MenuAction('Delete…', Icons.delete_outline, () => _delete(ids), danger: true),
+    ]);
   }
 
   @override
@@ -335,6 +216,8 @@ class _ListPaneState extends State<ListPane> {
               IconButton(tooltip: 'Mark as read', icon: const Icon(Icons.mark_email_read_outlined), onPressed: () => _run('seen', sel.toList())),
               IconButton(tooltip: 'Mark as unread', icon: const Icon(Icons.mark_email_unread_outlined), onPressed: () => _run('unseen', sel.toList())),
               IconButton(tooltip: 'Star', icon: const Icon(Icons.star_border), onPressed: () => _run('star', sel.toList())),
+              IconButton(tooltip: 'Importance', icon: const Icon(Icons.keyboard_double_arrow_up), onPressed: () => setImportance(context, m, sel.toList())),
+              IconButton(tooltip: 'Tags', icon: const Icon(Icons.sell_outlined), onPressed: () => editTags(context, m, sel.toList())),
               IconButton(tooltip: 'Move', icon: const Icon(Icons.drive_file_move_outline), onPressed: () => _move(sel.toList())),
               IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(sel.toList())),
             ]),
@@ -459,6 +342,11 @@ class _Tile extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(child: Text(msg.sender, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: bold))),
+                    if (msg.importance != 0)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(msg.importance > 0 ? Icons.keyboard_double_arrow_up : Icons.keyboard_double_arrow_down, size: 15, color: msg.importance > 0 ? scheme.error : scheme.outline),
+                      ),
                     if (msg.hasAttachments) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.attach_file, size: 14)),
                     Text(shortDate(msg.date), style: Theme.of(context).textTheme.bodySmall),
                   ]),

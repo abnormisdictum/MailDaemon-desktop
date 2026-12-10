@@ -6,8 +6,10 @@ import 'package:flutter/material.dart';
 import '../html_view.dart';
 import '../model.dart';
 import '../models.dart';
+import 'actions.dart';
 import 'ai.dart';
 import 'compose.dart';
+import 'page.dart';
 import 'util.dart';
 
 class ReaderPane extends StatelessWidget {
@@ -30,7 +32,8 @@ class ReaderPane extends StatelessWidget {
       );
     }
     return Material(
-      child: Column(children: [
+      child: Column900(
+        child: Column(children: [
         _toolbar(context, d),
         const Divider(height: 1),
         Expanded(
@@ -42,7 +45,9 @@ class ReaderPane extends StatelessWidget {
               if (d.tags.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Wrap(spacing: 6, children: [for (final t in d.tags) Chip(label: Text('#$t'), visualDensity: VisualDensity.compact)]),
+                  child: Wrap(spacing: 6, children: [
+                    for (final t in d.tags) ActionChip(label: Text('#$t'), visualDensity: VisualDensity.compact, tooltip: 'Show messages tagged "$t"', onPressed: () => m.pickFolder(tagName: t)),
+                  ]),
                 ),
               if (d.format == 'html' && d.remote > 0 && !m.showExternal && !m.store.externalImages)
                 Container(
@@ -75,7 +80,7 @@ class ReaderPane extends StatelessWidget {
             ]),
           ),
         ),
-      ]),
+      ])),
     );
   }
 
@@ -128,27 +133,27 @@ class ReaderPane extends StatelessWidget {
           final err = await m.setSeen(d.id, false);
           if (err != null && context.mounted) snack(context, err);
         }),
-        IconButton(
-          tooltip: 'Delete',
-          icon: const Icon(Icons.delete_outline),
-          onPressed: () async {
-            final choice = await showDialog<String>(
-              context: context,
-              builder: (c) => AlertDialog(
-                title: const Text('Delete this message?'),
-                content: const Text('Delete it only in MailDaemon, or on the mail server as well?'),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(c), child: const Text('Keep')),
-                  TextButton(onPressed: () => Navigator.pop(c, 'local'), child: const Text('Only in MailDaemon')),
-                  FilledButton(onPressed: () => Navigator.pop(c, 'server'), child: const Text('Everywhere')),
-                ],
-              ),
-            );
-            if (choice == null) return;
-            final err = await m.deleteOne(d.id, fromServer: choice == 'server');
-            if (err != null && context.mounted) snack(context, err);
+        IconButton(tooltip: 'Tags', icon: const Icon(Icons.sell_outlined), onPressed: () => editTags(context, m, [d.id], current: d.tags)),
+        PopupMenuButton<String>(
+          tooltip: 'More',
+          icon: const Icon(Icons.more_vert),
+          onSelected: (v) {
+            switch (v) {
+              case 'importance':
+                setImportance(context, m, [d.id], current: d.importance);
+              case 'move':
+                moveMessages(context, m, [d.id], accountIds: {d.accountId}, currentMailbox: d.mailboxId);
+              case 'download':
+                downloadOriginal(context, m, d.id, d.subject);
+            }
           },
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'importance', child: Text('Importance…')),
+            if (m.accounts.any((a) => a.id == d.accountId && a.imap)) const PopupMenuItem(value: 'move', child: Text('Move to…')),
+            const PopupMenuItem(value: 'download', child: Text('Download original (.eml)')),
+          ],
         ),
+        IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => deleteMessages(context, m, [d.id])),
       ]),
     );
   }

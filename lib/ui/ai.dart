@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../model.dart';
+import 'page.dart';
 import 'util.dart';
 
 class _Turn {
@@ -21,8 +22,10 @@ class _Turn {
 /// Ask AI: questions about your mail, answered by the assistant your
 /// administrator set up (a model on your own server).
 class AiPage extends StatefulWidget {
-  const AiPage({super.key, required this.model});
+  const AiPage({super.key, required this.model, this.mailboxId, this.accountId});
   final AppModel model;
+  final String? mailboxId; // limit the question to this folder
+  final String? accountId; // or to this account
   @override
   State<AiPage> createState() => _AiPageState();
 }
@@ -39,10 +42,17 @@ class _AiPageState extends State<AiPage> {
 
   AppModel get m => widget.model;
 
+  String _folderName() {
+    final id = widget.mailboxId ?? m.mailboxId;
+    final b = m.mailboxes.where((b) => b.id == id);
+    return b.isEmpty ? 'this folder' : b.first.label;
+  }
+
   @override
   void initState() {
     super.initState();
-    _aboutMessage = m.openId != null;
+    _aboutMessage = m.openId != null && widget.mailboxId == null && widget.accountId == null;
+    _inFolder = widget.mailboxId != null;
     m.api.getJson('/ai/status').then((j) {
       if (mounted) setState(() => _status = j is Map<String, dynamic> ? j : {});
     }).catchError((e) {
@@ -59,8 +69,9 @@ class _AiPageState extends State<AiPage> {
       _busy = true;
       _input.clear();
     });
-    final box = _inFolder && m.mailboxId != null ? m.mailboxId! : '';
-    var account = '';
+    final folder = widget.mailboxId ?? m.mailboxId;
+    final box = _inFolder && folder != null ? folder : '';
+    var account = widget.accountId ?? '';
     if (box.isNotEmpty) {
       for (final b in m.mailboxes) {
         if (b.id == box) account = b.accountId;
@@ -127,15 +138,12 @@ class _AiPageState extends State<AiPage> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final available = _status?['available'] == true;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Ask AI'),
-        actions: [
-          if (_status?['model'] != null && '${_status?['model']}'.isNotEmpty)
-            Padding(padding: const EdgeInsets.only(right: 16), child: Center(child: Text('${_status?['model']}', style: Theme.of(context).textTheme.bodySmall))),
-        ],
-      ),
-      body: Column(children: [
+    return AppPage(
+      title: 'Ask AI',
+      actions: [
+        if (_status?['model'] != null && '${_status?['model']}'.isNotEmpty) Text('${_status?['model']}', style: Theme.of(context).textTheme.bodySmall),
+      ],
+      child: Column(children: [
         Expanded(
           child: _status == null && _statusError.isEmpty
               ? const Center(child: CircularProgressIndicator())
@@ -165,9 +173,9 @@ class _AiPageState extends State<AiPage> {
                   const SizedBox(width: 6),
                   FilterChip(
                     avatar: const Icon(Icons.folder_outlined, size: 16),
-                    label: Text('Only in ${m.mailboxId == null ? 'all mail' : m.title}'),
+                    label: Text('Only in ${(widget.mailboxId ?? m.mailboxId) == null ? 'all mail' : _folderName()}'),
                     selected: _inFolder,
-                    onSelected: m.mailboxId == null ? null : (v) => setState(() => _inFolder = v),
+                    onSelected: (widget.mailboxId ?? m.mailboxId) == null ? null : (v) => setState(() => _inFolder = v),
                   ),
                 ]),
                 const SizedBox(height: 6),
