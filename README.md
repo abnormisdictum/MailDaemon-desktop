@@ -38,6 +38,17 @@ gh attestation verify maildaemon-linux-x64.tar.gz -R abnormisdictum/maildaemon-d
 
 The macOS build is signed with a Developer ID certificate and notarized by Apple once the maintainer has set up the Apple secrets described in `.github/workflows/ci.yml`; until then the paragraph above applies to it. Linux has no operating-system signing, so the attestation and `SHA256SUMS` are what there is to check.
 
+## Code signing policy
+
+Windows releases are signed once the maintainer has set up SignPath (see `.github/workflows/ci.yml`); until then the Windows build is unsigned, as described above.
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Which files:** `maildaemon.exe` and the plugin libraries built from this repository's source, in release builds from tagged commits only. Third-party binaries bundled with the app (the Flutter engine, the Microsoft Visual C++ runtime) are not signed with this certificate.
+- **How:** the signing request is made by the `ci` workflow on GitHub-hosted runners; SignPath verifies that the files come from that workflow in this repository.
+- **Roles:** committers, reviewers and approvers: [abnormisdictum](https://github.com/abnormisdictum).
+- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It connects only to the MailDaemon server you enter at sign-in.
+
 ## Building
 
 The only compiler used so far is the CI. To build yourself, install Flutter 3.50 and run `flutter pub get`, then `flutter build linux|macos|windows --release`.

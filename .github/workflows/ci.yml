@@ -65,6 +65,9 @@ jobs:
           - os: macos-latest
             name: macos
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read # the SignPath action reads this job and its artifacts
     defaults:
       run:
         shell: bash
@@ -107,17 +110,74 @@ jobs:
           # Run it once to see that it starts (headless, so only that the binary loads).
           ldd build/linux/x64/release/bundle/maildaemon | grep "not found" && exit 1 || true
 
-      # Not signed yet. Authenticode signing goes here, before Compress-Archive:
-      # sign maildaemon.exe and the bundled DLLs in $rel (a zip carries no signature).
+      - name: Prepare (Windows)
+        if: matrix.name == 'windows'
+        run: |
+          rel=build/windows/x64/runner/Release
+          # The Visual C++ runtime, so the app runs on a PC that does not have it
+          # (already signed by Microsoft; it is not sent for signing).
+          for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+            cp "$SYSTEMROOT/System32/$dll" "$rel/" || { echo "missing $dll"; exit 1; }
+          done
+
+      # Authenticode signing through SignPath Foundation (free for open source;
+      # the certificate is theirs), for release tags only and only once these
+      # are set up. Without them the zip is built unsigned, as before.
+      #   secret   SIGNPATH_API_TOKEN
+      #   variables (Settings > Secrets and variables > Actions > Variables)
+      #            SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG
+      # SignPath checks that this very workflow built the file, so everything
+      # before this step must run on GitHub-hosted runners (it does).
+      - name: Signing enabled?
+        id: signpath
+        if: matrix.name == 'windows'
+        env:
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ] && [ -n "$TOKEN" ] && [ -n "$ORG" ] && [ -n "$PROJECT" ] && [ -n "$POLICY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Windows build is not signed (not a tag, or the SignPath settings are missing)."
+          fi
+
+      - name: Upload unsigned Windows files
+        id: unsigned
+        if: matrix.name == 'windows' && steps.signpath.outputs.enabled == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-unsigned
+          path: build/windows/x64/runner/Release
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Sign Windows files (SignPath)
+        if: matrix.name == 'windows' && steps.signpath.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ runner.temp }}/signed
+
+      - name: Use the signed files and check them
+        if: matrix.name == 'windows' && steps.signpath.outputs.enabled == 'true'
+        run: |
+          rel=build/windows/x64/runner/Release
+          cp -R "$RUNNER_TEMP/signed/." "$rel/"
+          powershell -NoProfile -Command "\$s = Get-AuthenticodeSignature '$rel/maildaemon.exe'; \$s | Format-List Status,StatusMessage,SignerCertificate; if (\$s.Status -ne 'Valid') { exit 1 }"
+
       - name: Package (Windows)
         if: matrix.name == 'windows'
         run: |
           mkdir dist
           rel=build/windows/x64/runner/Release
-          # The Visual C++ runtime, so the app runs on a PC that does not have it.
-          for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
-            cp "$SYSTEMROOT/System32/$dll" "$rel/" || { echo "missing $dll"; exit 1; }
-          done
           powershell -NoProfile -Command "Compress-Archive -Path '$rel/*' -DestinationPath 'dist/maildaemon-windows-x64.zip'"
 
       # Signed with a Developer ID certificate and notarized by Apple, but only
