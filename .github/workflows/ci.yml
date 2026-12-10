@@ -87,10 +87,9 @@ jobs:
           flutter pub get
           if [ "${{ matrix.name }}" = linux ]; then
             # flutter_secure_storage_linux bundles a JSON header that newer clang
-            # rejects under its own -Werror. Drop that flag for the CI build only.
-            f=linux/flutter/ephemeral/.plugin_symlinks/flutter_secure_storage_linux/linux/CMakeLists.txt
-            grep -n "Werror" "$f" || true
-            sed -i 's/-Werror//g' "$f"
+            # rejects under the template's -Werror. Drop that flag for this build.
+            grep -n "Werror" linux/CMakeLists.txt || true
+            sed -i 's/ -Werror//g' linux/CMakeLists.txt
           fi
           flutter build ${{ matrix.name }} --release
 
