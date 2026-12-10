@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 class Accent {
@@ -35,10 +34,9 @@ Accent accentNamed(String name) => accents.firstWhere((a) => a.name == name, orE
 
 ThemeData buildTheme(String accent, Brightness b) {
   final scheme = ColorScheme.fromSeed(seedColor: accentNamed(accent).color, brightness: b);
-  // The platform's own UI font (Segoe UI, San Francisco, Cantarell), a little
-  // smaller than Material's phone sizes.
-  final typography = Typography.material2021(platform: defaultTargetPlatform, colorScheme: scheme);
-  final text = (b == Brightness.dark ? typography.white : typography.black).apply(fontSizeFactor: 0.92);
+  // The platform's own UI font (Segoe UI, San Francisco, Cantarell) comes from
+  // the default theme; sizes are a little smaller than Material's phone sizes.
+  final text = ThemeData(useMaterial3: true, colorScheme: scheme).textTheme.apply(fontSizeFactor: 0.92);
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
