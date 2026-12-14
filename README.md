@@ -30,7 +30,13 @@ Download the build for your system from the [releases](../../releases) (or the a
 
 The builds are **not signed**. Windows SmartScreen shows "unknown publisher" (More info → Run anyway). On macOS, Gatekeeper blocks the first launch: right-click the app, choose Open, or run `xattr -dr com.apple.quarantine maildaemon.app`.
 
-Check a download against `SHA256SUMS` in the release.
+Check a download against `SHA256SUMS` in the release. Every file in a release also carries a signed build attestation (made by the workflow, with no key to lose), which shows which commit and workflow run produced it:
+
+```
+gh attestation verify maildaemon-linux-x64.tar.gz -R abnormisdictum/maildaemon-desktop
+```
+
+The macOS build is signed with a Developer ID certificate and notarized by Apple once the maintainer has set up the Apple secrets described in `.github/workflows/ci.yml`; until then the paragraph above applies to it. Linux has no operating-system signing, so the attestation and `SHA256SUMS` are what there is to check.
 
 ## Building
 
