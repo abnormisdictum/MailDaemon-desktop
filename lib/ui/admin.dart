@@ -163,10 +163,10 @@ class _UsersState extends State<_Users> {
                             }
                           },
                           itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'edit', child: Text('Edit…')),
-                            PopupMenuItem(value: 'password', child: Text('Set a new password…')),
-                            PopupMenuItem(value: 'mfa', child: Text('Reset two-step verification…')),
-                            PopupMenuItem(value: 'delete', child: Text('Delete…')),
+                            PopupMenuItem(value: 'edit', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Edit…'))),
+                            PopupMenuItem(value: 'password', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.key_outlined), title: Text('Set a new password…'))),
+                            PopupMenuItem(value: 'mfa', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.phonelink_lock_outlined), title: Text('Reset two-step verification…'))),
+                            PopupMenuItem(value: 'delete', child: ListTile(dense: true, contentPadding: EdgeInsets.zero, leading: Icon(Icons.delete_outline), title: Text('Delete…'))),
                           ],
                         ),
                 ),

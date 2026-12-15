@@ -312,24 +312,8 @@ class _AccountFormState extends State<_AccountForm> {
 
   Widget _gap(Widget w) => Padding(padding: const EdgeInsets.only(bottom: 12), child: w);
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
-    final signedIn = _flowId.isNotEmpty || (a?.oauth ?? false);
-    final imap = _protocol == 'imap';
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-        child: Align(alignment: Alignment.centerLeft, child: Text(isNew ? 'Add mail account' : 'Edit ${a!.label}', style: theme.textTheme.titleLarge)),
-      ),
-      Flexible(
-        child: ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 8), shrinkWrap: true, children: [
-          if (_msAllowed || _isMs)
-            _gap(_drop<String>('Sign-in method', _auth, {'password': 'Password', 'oauth_microsoft': 'Microsoft 365 / Outlook.com sign-in'}, _setAuth,
-                help: 'Microsoft accounts no longer allow passwords for mail programs; sign in with Microsoft instead.')),
-          _row([_field('Account name', _name), _field('Email address', _email)]),
-          _gap(_field('Your name', _sender, help: 'Shown to the people you write to.')),
+  /// The incoming-mail part of the form.
+  List<Widget> _incoming(ThemeData theme, bool signedIn) => [
           Text('Incoming mail', style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
           _row([
@@ -379,6 +363,12 @@ class _AccountFormState extends State<_AccountForm> {
           else ...[
             _row([_field('Username', _inUser), _field('Password', _inPass, obscure: true, hint: isNew ? null : 'Stored', help: isNew ? 'Some providers, such as Gmail, require an app password.' : 'Stored encrypted. Leave empty to keep it.')]),
           ],
+      ];
+
+  /// The outgoing-mail (SMTP) part of the form.
+  List<Widget> _outgoing(ThemeData theme) {
+    final imap = _protocol == 'imap';
+    return [
           Text('Outgoing mail (SMTP)', style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
           _row([
@@ -409,6 +399,13 @@ class _AccountFormState extends State<_AccountForm> {
             subtitle: const Text('IMAP only. Gmail and Microsoft 365 usually save sent mail themselves; turn this on only if yours do not appear there.'),
             onChanged: imap ? (v) => setState(() => _saveSent = v ?? false) : null,
           ),
+    ];
+  }
+
+  /// The sync schedule and instant delivery part of the form.
+  List<Widget> _sync(ThemeData theme) {
+    final imap = _protocol == 'imap';
+    return [
           const SizedBox(height: 8),
           Text('Sync', style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
@@ -426,9 +423,11 @@ class _AccountFormState extends State<_AccountForm> {
           }, (v) => setState(() => _idle = v),
               enabled: imap,
               help: '${r['idle_status'] ?? ''} IMAP only. The mail server tells MailDaemon the moment something arrives. Watching every folder needs one open connection per folder.'.trim())),
-          Text('Downloading never changes anything on the server. Marking as read or unread, moving, and deleting with "and the server" are applied there.', style: theme.textTheme.bodySmall),
-          if ((a?.pending ?? 0) > 0)
-            Container(
+    ];
+  }
+
+  /// Changes waiting to be applied on the server, with retry and discard.
+  Widget _pending(ColorScheme scheme) => Container(
               margin: const EdgeInsets.only(top: 12),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
@@ -441,12 +440,10 @@ class _AccountFormState extends State<_AccountForm> {
                   OutlinedButton(onPressed: () => _changes('discard'), child: const Text('Discard them')),
                 ]),
               ]),
-            ),
-          for (final (text, ok) in _results) Padding(padding: const EdgeInsets.only(top: 8), child: Text(text, style: TextStyle(color: ok ? Colors.green.shade600 : scheme.error))),
-          if (_error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error, style: TextStyle(color: scheme.error))),
-        ]),
-      ),
-      Padding(
+            );
+
+  /// Remove, cancel, test and save.
+  Widget _buttons(ColorScheme scheme) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
         child: Row(children: [
           if (!isNew) TextButton(onPressed: _busy ? null : _remove, style: TextButton.styleFrom(foregroundColor: scheme.error), child: const Text('Remove account')),
@@ -457,7 +454,35 @@ class _AccountFormState extends State<_AccountForm> {
           const SizedBox(width: 8),
           FilledButton(onPressed: _busy ? null : _save, child: Text(_busy ? 'Saving…' : (isNew ? 'Add account' : 'Save changes'))),
         ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final signedIn = _flowId.isNotEmpty || (a?.oauth ?? false);
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+        child: Align(alignment: Alignment.centerLeft, child: Text(isNew ? 'Add mail account' : 'Edit ${a!.label}', style: theme.textTheme.titleLarge)),
       ),
+      Flexible(
+        child: ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 8), shrinkWrap: true, children: [
+          if (_msAllowed || _isMs)
+            _gap(_drop<String>('Sign-in method', _auth, {'password': 'Password', 'oauth_microsoft': 'Microsoft 365 / Outlook.com sign-in'}, _setAuth,
+                help: 'Microsoft accounts no longer allow passwords for mail programs; sign in with Microsoft instead.')),
+          _row([_field('Account name', _name), _field('Email address', _email)]),
+          _gap(_field('Your name', _sender, help: 'Shown to the people you write to.')),
+          ..._incoming(theme, signedIn),
+          ..._outgoing(theme),
+          ..._sync(theme),
+          Text('Downloading never changes anything on the server. Marking as read or unread, moving, and deleting with "and the server" are applied there.', style: theme.textTheme.bodySmall),
+          if ((a?.pending ?? 0) > 0) _pending(scheme),
+          for (final (text, ok) in _results) Padding(padding: const EdgeInsets.only(top: 8), child: Text(text, style: TextStyle(color: ok ? Colors.green.shade600 : scheme.error))),
+          if (_error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error, style: TextStyle(color: scheme.error))),
+        ]),
+      ),
+      _buttons(scheme),
     ]);
   }
 }
