@@ -16,11 +16,15 @@ class Notifier {
     }
   }
 
-  Future<void> show(String title, String body) async {
+  /// Shows a notification, with a SPAM button when [onSpam] says what it
+  /// does. The system draws the button, so it has the system's colour.
+  Future<void> show(String title, String body, {void Function()? onSpam}) async {
     await _init();
     if (!_ready) return;
     try {
-      await LocalNotification(title: title, body: body).show();
+      final n = LocalNotification(title: title, body: body, actions: [if (onSpam != null) LocalNotificationAction(text: 'SPAM')]);
+      if (onSpam != null) n.onClickAction = (_) => onSpam();
+      await n.show();
     } catch (_) {}
   }
 }

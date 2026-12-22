@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../model.dart';
+import '../spam.dart';
 import 'page.dart';
+import 'spam.dart';
 import 'util.dart';
 
 const _textOps = {
@@ -69,13 +71,11 @@ class _RulesPageState extends State<RulesPage> {
     if (widget.seed != null) WidgetsBinding.instance.addPostFrameCallback((_) => _edit(widget.seed));
   }
 
-  Future<void> _move(int i, int d) async {
+  /// Exchanges the places of two rules.
+  Future<void> _swap(Map<String, dynamic> a, Map<String, dynamic> b) async {
     final list = _rules;
     if (list == null) return;
-    final ids = [for (final r in list) '${r['id']}'];
-    final t = ids[i];
-    ids[i] = ids[i + d];
-    ids[i + d] = t;
+    final ids = [for (final r in list) '${(identical(r, a) ? b : identical(r, b) ? a : r)['id']}'];
     try {
       await m.api.sendJson('POST', '/mail/rules/order', {'ids': ids});
       await _load();
@@ -138,34 +138,60 @@ class _RulesPageState extends State<RulesPage> {
     if (saved == true) await _load();
   }
 
+  Widget _tile(List<Map<String, dynamic>> group, int i) {
+    final r = group[i];
+    return ListTile(
+      leading: Switch(value: r['enabled'] == true, onChanged: (v) => _toggle(r, v)),
+      title: Row(children: [
+        Flexible(child: Text('${r['name']}', overflow: TextOverflow.ellipsis)),
+        if (r['created_by'] == 'ai') const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.auto_awesome, size: 14)),
+      ]),
+      subtitle: Text('${r['description'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        IconButton(tooltip: 'Move up', icon: const Icon(Icons.arrow_upward, size: 18), onPressed: i == 0 ? null : () => _swap(r, group[i - 1])),
+        IconButton(tooltip: 'Move down', icon: const Icon(Icons.arrow_downward, size: 18), onPressed: i == group.length - 1 ? null : () => _swap(r, group[i + 1])),
+        IconButton(tooltip: 'Run on existing mail', icon: const Icon(Icons.play_arrow), onPressed: () => _run(r)),
+        IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(r)),
+        IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(r)),
+      ]),
+    );
+  }
+
+  /// One kind of rules under its heading, with a button to add one.
+  List<Widget> _section(IconData icon, String title, String help, List<Map<String, dynamic>> group, String empty, VoidCallback onNew, {Widget? settings}) {
+    final text = Theme.of(context).textTheme;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: Row(children: [
+          Icon(icon, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title, style: text.titleMedium)),
+          FilledButton.tonalIcon(onPressed: onNew, icon: const Icon(Icons.add, size: 18), label: const Text('New rule')),
+        ]),
+      ),
+      if (settings != null) settings,
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: Text(help, style: text.bodySmall)),
+      if (group.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(empty)),
+      for (var i = 0; i < group.length; i++) _tile(group, i),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final rules = _rules;
     return AppPage(
       title: 'Rules',
-      actions: [FilledButton.icon(onPressed: () => _edit(null), icon: const Icon(Icons.add, size: 18), label: const Text('New rule'))],
       child: rules == null
           ? Center(child: _error.isEmpty ? const CircularProgressIndicator() : Text(_error))
-          : rules.isEmpty
-              ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('No rules yet. Rules sort mail as it arrives: tag, move, star, mark as read.', textAlign: TextAlign.center)))
-              : ListView(padding: const EdgeInsets.only(bottom: 24), children: [
-                  for (var i = 0; i < rules.length; i++)
-                    ListTile(
-                      leading: Switch(value: rules[i]['enabled'] == true, onChanged: (v) => _toggle(rules[i], v)),
-                      title: Row(children: [
-                        Flexible(child: Text('${rules[i]['name']}', overflow: TextOverflow.ellipsis)),
-                        if (rules[i]['created_by'] == 'ai') const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.auto_awesome, size: 14)),
-                      ]),
-                      subtitle: Text('${rules[i]['description'] ?? ''}', maxLines: 3, overflow: TextOverflow.ellipsis),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        IconButton(tooltip: 'Move up', icon: const Icon(Icons.arrow_upward, size: 18), onPressed: i == 0 ? null : () => _move(i, -1)),
-                        IconButton(tooltip: 'Move down', icon: const Icon(Icons.arrow_downward, size: 18), onPressed: i == rules.length - 1 ? null : () => _move(i, 1)),
-                        IconButton(tooltip: 'Run on existing mail', icon: const Icon(Icons.play_arrow), onPressed: () => _run(rules[i])),
-                        IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(rules[i])),
-                        IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(rules[i])),
-                      ]),
-                    ),
-                ]),
+          : ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+              ..._section(Icons.bolt_outlined, 'Mail rules', 'They run in order on new mail as it arrives. Old mail is changed only when you run a rule on it.',
+                  rules.where((r) => !isSpamRule(r)).toList(), 'No rules yet. Rules sort mail as it arrives: tag, move, star, mark as read.', () => _edit(null)),
+              const Divider(height: 32),
+              ..._section(Icons.report_gmailerrorred_outlined, 'Spam', 'Your spam rules come before the filter: the first that matches decides.',
+                  rules.where(isSpamRule).toList(), 'No spam rules yet. A spam rule says which mail is always spam, or never.', () => _edit({'actions': [<String, dynamic>{'type': 'spam'}]}),
+                  settings: SpamSettings(model: m)),
+            ]),
     );
   }
 }
@@ -196,6 +222,7 @@ class _RuleEditorState extends State<_RuleEditor> {
   final Map<Object, TextEditingController> _ctrl = {};
 
   AppModel get m => widget.model;
+  late final bool _spam = isSpamRule(widget.rule);
 
   @override
   void initState() {
@@ -331,7 +358,7 @@ class _RuleEditorState extends State<_RuleEditor> {
       padding: const EdgeInsets.all(18),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Text(widget.rule?['id'] == null ? 'New rule' : 'Edit rule', style: Theme.of(context).textTheme.titleLarge),
+          Text(widget.rule?['id'] != null ? 'Edit rule' : (_spam ? 'New spam rule' : 'New rule'), style: Theme.of(context).textTheme.titleLarge),
           const Spacer(),
           IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
         ]),
@@ -398,36 +425,50 @@ class _RuleEditorState extends State<_RuleEditor> {
             ),
             const SizedBox(height: 8),
             Text('Then', style: Theme.of(context).textTheme.titleSmall),
-            for (final a in _acts)
-              Padding(
-                key: ObjectKey(a),
-                padding: const EdgeInsets.only(top: 6),
-                child: Row(children: [
-                  Expanded(
-                    flex: 4,
-                    child: DropdownButtonFormField<String>(
-                      value: '${a['type']}',
-                      isDense: true,
-                      decoration: const InputDecoration(isDense: true),
-                      items: [for (final e in _actionTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                      onChanged: (v) => setState(() {
-                        a
-                          ..clear()
-                          ..['type'] = v;
-                        _ctrl.remove(a);
-                      }),
-                    ),
+            if (_spam)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: SegmentedButton<String>(
+                    segments: const [ButtonSegment(value: 'spam', label: Text('It is spam')), ButtonSegment(value: 'not_spam', label: Text('It is never spam'))],
+                    selected: {'${_acts.first['type']}'},
+                    onSelectionChanged: (s) => setState(() => _acts = [{'type': s.first}]),
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(flex: 5, child: _actionExtra(a)),
-                  IconButton(tooltip: 'Remove', icon: const Icon(Icons.remove_circle_outline), onPressed: _acts.length > 1 ? () => setState(() => _acts.remove(a)) : null),
-                ]),
+                ),
+              )
+            else ...[
+              for (final a in _acts)
+                Padding(
+                  key: ObjectKey(a),
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(children: [
+                    Expanded(
+                      flex: 4,
+                      child: DropdownButtonFormField<String>(
+                        value: '${a['type']}',
+                        isDense: true,
+                        decoration: const InputDecoration(isDense: true),
+                        items: [for (final e in _actionTypes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                        onChanged: (v) => setState(() {
+                          a
+                            ..clear()
+                            ..['type'] = v;
+                          _ctrl.remove(a);
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(flex: 5, child: _actionExtra(a)),
+                    IconButton(tooltip: 'Remove', icon: const Icon(Icons.remove_circle_outline), onPressed: _acts.length > 1 ? () => setState(() => _acts.remove(a)) : null),
+                  ]),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(onPressed: () => setState(() => _acts.add({'type': 'seen'})), icon: const Icon(Icons.add), label: const Text('Action')),
               ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(onPressed: () => setState(() => _acts.add({'type': 'seen'})), icon: const Icon(Icons.add), label: const Text('Action')),
-            ),
-            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Stop here: later rules do not see the message'), value: _stop, onChanged: (v) => setState(() => _stop = v)),
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Stop here: later rules do not see the message'), value: _stop, onChanged: (v) => setState(() => _stop = v)),
+            ],
             SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Rule is on'), value: _enabled, onChanged: (v) => setState(() => _enabled = v)),
             if (_preview.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: SelectableText(_preview)),
             if (_error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_error, style: TextStyle(color: Theme.of(context).colorScheme.error))),

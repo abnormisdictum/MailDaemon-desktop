@@ -12,9 +12,13 @@ The same rules as the Android app:
 - **Messages are drawn natively** from the server's sanitized HTML. Remote images are blocked unless you load them; they then come through your server, never directly from the sender. Links ask before they open in your browser.
 - **Your sign-in** is stored in the system's secret store (Keychain, Credential Manager, libsecret). Without one (some Linux setups) it is kept in memory and you sign in again at each start.
 
+## Spam
+
+Every message in the list has a spam button, as have the selection bar, the context menu and an open message. **Rules** has a heading *Spam* with the filter's settings and your spam rules. The filter itself runs on the server; see *Spam filter* in the MailDaemon repository.
+
 ## Live updates and notifications
 
-The app keeps a connection to `GET /api/v1/events` on your server. When mail arrives, or you change something on another device (read, delete, move, star), the list updates within a moment and, for new mail, a desktop notification appears. UnifiedPush is not used on the desktop (it has no distributors on macOS or Windows); the app listens to your own server directly instead. Notifications therefore appear only while the app is running.
+The app keeps a connection to `GET /api/v1/events` on your server. When mail arrives, or you change something on another device (read, delete, move, star), the list updates within a moment and, for new mail, a desktop notification appears. UnifiedPush is not used on the desktop (it has no distributors on macOS or Windows); the app listens to your own server directly instead. Notifications therefore appear only while the app is running. The notification of a single new message has a SPAM button; your system draws it, so its colour is the system's.
 
 On Windows the first notification creates a Start menu shortcut, which Windows needs to show toasts from an unpackaged app. Turn notifications off in Settings to avoid that.
 

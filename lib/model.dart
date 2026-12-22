@@ -447,7 +447,7 @@ class AppModel extends ChangeNotifier {
               id: m.id, accountId: m.accountId, mailboxId: m.mailboxId, subject: m.subject, fromName: m.fromName,
               fromAddress: m.fromAddress, date: m.date, snippet: m.snippet, hasAttachments: m.hasAttachments,
               seen: seen, starred: m.starred, importance: m.importance, tags: m.tags,
-              messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references,
+              messageId: m.messageId, inReplyTo: m.inReplyTo, references: m.references, spam: m.spam,
             )
           else
             m
@@ -493,6 +493,16 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool isJunk(String mailboxId) => mailboxes.any((b) => b.id == mailboxId && b.role == 'junk');
+
+  /// What the spam button does to messages: marks them, or takes the mark
+  /// back when all of them are spam.
+  String spamAction(Iterable<String> ids) {
+    final wanted = ids.toSet();
+    final list = sections.expand((s) => s.items).where((x) => wanted.contains(x.id));
+    return list.isNotEmpty && list.every((x) => x.spam || isJunk(x.mailboxId)) ? 'not_spam' : 'spam';
+  }
+
   /// Runs an action on the selection (or the given ids) and reloads.
   Future<String?> act(String type, {List<String>? ids, Map<String, Object?> extra = const {}}) async {
     final list = ids ?? selected.toList();
@@ -500,7 +510,7 @@ class AppModel extends ChangeNotifier {
     try {
       final r = await api.bulk(list, type, extra: extra);
       selected.clear();
-      if (openId != null && list.contains(openId) && (type == 'delete' || type == 'move')) {
+      if (openId != null && list.contains(openId) && const {'delete', 'move', 'spam', 'not_spam'}.contains(type)) {
         openId = null;
         detail = null;
       }
@@ -627,11 +637,18 @@ class AppModel extends ChangeNotifier {
     if (msgs.length == 1 && count <= 1) {
       final m = msgs.first;
       final from = ((m['from'] as String?) ?? '').isEmpty ? 'New mail' : m['from'] as String;
-      notifier.show(from, ((m['subject'] as String?) ?? '').isEmpty ? '(no subject)' : m['subject'] as String);
+      final id = (m['id'] as String?) ?? '';
+      notifier.show(from, ((m['subject'] as String?) ?? '').isEmpty ? '(no subject)' : m['subject'] as String,
+          onSpam: id.isEmpty ? null : () => _spamFromNotification(id));
     } else {
       final lines = msgs.take(3).map((m) => '${m['from'] ?? ''}: ${m['subject'] ?? ''}').join('\n');
       notifier.show('${count > 0 ? count : msgs.length} new messages', lines);
     }
+  }
+
+  Future<void> _spamFromNotification(String id) async {
+    final err = await act('spam', ids: [id]);
+    if (err != null) notifier.show('Could not mark the message as spam', err);
   }
 
   void _scheduleRefresh() {

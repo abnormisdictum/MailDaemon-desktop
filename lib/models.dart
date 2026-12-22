@@ -142,10 +142,11 @@ class MessageSummary {
     this.messageId = '',
     this.inReplyTo = '',
     this.references = '',
+    this.spam = false,
   });
   final String id, accountId, mailboxId, subject, fromName, fromAddress, date, snippet;
   final String messageId, inReplyTo, references; // the threading headers
-  final bool hasAttachments, seen, starred;
+  final bool hasAttachments, seen, starred, spam;
   final int importance;
   final List<String> tags;
 
@@ -166,6 +167,7 @@ class MessageSummary {
         messageId: _s(j, 'message_id'),
         inReplyTo: _s(j, 'in_reply_to'),
         references: _s(j, 'references'),
+        spam: _b(j, 'spam'),
       );
 
   String get sender => fromName.isNotEmpty ? fromName : (fromAddress.isNotEmpty ? fromAddress : '(no sender)');
@@ -218,7 +220,15 @@ class MessageDetail {
     required this.format,
     required this.remote,
     required this.trackers,
+    this.spam = false,
+    this.spamBy = '',
+    this.spamScore = 0,
+    this.spamReasons = const [],
   });
+  final bool spam;
+  final String spamBy; // who decided: filter, rule, user or ''
+  final int spamScore; // 0 to 100, from the filter
+  final List<String> spamReasons;
   final String id, accountId, mailboxId, subject, fromName, fromAddress, date, messageId, references, textBody, format;
   final bool seen, starred;
   final int importance, remote, trackers;
@@ -248,6 +258,10 @@ class MessageDetail {
       format: _s(v, 'format').isEmpty ? 'text' : _s(v, 'format'),
       remote: _i(v, 'remote'),
       trackers: _i(v, 'trackers'),
+      spam: _b(j, 'spam'),
+      spamBy: _s(j, 'spam_by'),
+      spamScore: _i(j, 'spam_score'),
+      spamReasons: ((j['spam_reasons'] as List?) ?? const []).map((e) => '$e').toList(),
     );
   }
 

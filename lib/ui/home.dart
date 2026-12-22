@@ -10,6 +10,7 @@ import 'compose.dart';
 import 'reader.dart';
 import 'sidebar.dart';
 import '../threads.dart';
+import 'spam.dart';
 import 'util.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -132,6 +133,8 @@ class _ListPaneState extends State<ListPane> {
     if (err != null && mounted) snack(context, err);
   }
 
+  Future<void> _spam(List<String> ids) => markSpam(context, m, m.spamAction(ids), ids);
+
   Future<void> _reply(MessageSummary msg, {required bool all}) async {
     try {
       final d = await m.api.message(msg.id);
@@ -162,6 +165,7 @@ class _ListPaneState extends State<ListPane> {
         MenuAction('Mark conversation as read', Icons.mark_email_read_outlined, () => _run('seen', thread)),
         MenuAction('Mark conversation as unread', Icons.mark_email_unread_outlined, () => _run('unseen', thread)),
         MenuAction('Select conversation', Icons.checklist, () => m.toggleSelectedAll(thread)),
+        MenuAction(m.spamAction(thread) == 'spam' ? 'Mark conversation as spam' : 'Conversation is not spam', spamIcon(m.spamAction(thread)), () => _spam(thread)),
         MenuAction('Delete conversation…', Icons.delete_sweep_outlined, () => _delete(thread), danger: true),
         const MenuAction.divider(),
       ],
@@ -177,6 +181,13 @@ class _ListPaneState extends State<ListPane> {
       MenuAction('Importance…', Icons.keyboard_double_arrow_up, () => setImportance(context, m, ids, current: one ? msg.importance : null)),
       MenuAction('Tags…', Icons.sell_outlined, () => editTags(context, m, ids, current: one ? msg.tags : const [])),
       if (canMove) MenuAction('Move to…', Icons.drive_file_move_outline, () => _move(ids)),
+      const MenuAction.divider(),
+      MenuAction(spamLabel(m.spamAction(ids)), spamIcon(m.spamAction(ids)), () => _spam(ids)),
+      if (one && msg.fromAddress.isNotEmpty) ...[
+        MenuAction('Always spam from this sender', Icons.block, () => addSenderRule(context, m, msg.fromAddress, spam: true)),
+        MenuAction('Never spam from this sender', Icons.verified_user_outlined, () => addSenderRule(context, m, msg.fromAddress, spam: false)),
+      ],
+      const MenuAction.divider(),
       if (one && m.aiAvailable) MenuAction('Ask AI about this message', Icons.auto_awesome_outlined, () async {
             m.open(msg.id);
             Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AiPage(model: m)));
@@ -371,6 +382,7 @@ class _ListPaneState extends State<ListPane> {
               IconButton(tooltip: 'Importance', icon: const Icon(Icons.keyboard_double_arrow_up), onPressed: () => setImportance(context, m, sel.toList())),
               IconButton(tooltip: 'Tags', icon: const Icon(Icons.sell_outlined), onPressed: () => editTags(context, m, sel.toList())),
               IconButton(tooltip: 'Move', icon: const Icon(Icons.drive_file_move_outline), onPressed: () => _move(sel.toList())),
+              SpamButton(type: m.spamAction(sel), onPressed: () => _spam(sel.toList())),
               IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(sel.toList())),
             ]),
           ),
@@ -442,6 +454,7 @@ class _ListPaneState extends State<ListPane> {
             checked: t.ids.every(m.selected.contains),
             onCheck: () => m.toggleSelectedAll(t.ids),
             onMenu: (pos) => _menu(pos, t.head, thread: t.ids),
+            onSpam: () => _spam(t.ids),
             count: t.count,
             unread: t.unread,
             expanded: open,
@@ -456,6 +469,7 @@ class _ListPaneState extends State<ListPane> {
                 checked: m.selected.contains(msg.id),
                 onCheck: () => m.toggleSelected(msg.id),
                 onMenu: (pos) => _menu(pos, msg),
+                onSpam: () => _spam([msg.id]),
                 indent: true,
               ));
             }
@@ -470,6 +484,7 @@ class _ListPaneState extends State<ListPane> {
             checked: m.selected.contains(msg.id),
             onCheck: () => m.toggleSelected(msg.id),
             onMenu: (pos) => _menu(pos, msg),
+            onSpam: () => _spam([msg.id]),
           ));
         }
       }
@@ -494,6 +509,7 @@ class _Tile extends StatelessWidget {
     required this.checked,
     required this.onCheck,
     required this.onMenu,
+    required this.onSpam,
     this.count = 1,
     this.unread,
     this.expanded = false,
@@ -505,7 +521,7 @@ class _Tile extends StatelessWidget {
   final bool selected, checked, expanded, indent;
   final bool? unread; // for a conversation: any message unread
   final int count;
-  final VoidCallback onCheck;
+  final VoidCallback onCheck, onSpam;
   final VoidCallback? onToggle;
   final void Function(Offset) onMenu;
 
@@ -555,7 +571,16 @@ class _Tile extends StatelessWidget {
                     if (msg.hasAttachments) const Padding(padding: EdgeInsets.only(right: 4), child: Icon(Icons.attach_file, size: 14)),
                     Text(shortDate(msg.date), style: Theme.of(context).textTheme.bodySmall),
                   ]),
-                  Text(msg.subjectText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: bold)),
+                  Row(children: [
+                    if (msg.spam)
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(6)),
+                        child: Text('Spam', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.onErrorContainer)),
+                      ),
+                    Expanded(child: Text(msg.subjectText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: bold))),
+                  ]),
                   if (msg.snippet.isNotEmpty)
                     Text(msg.snippet, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
                   if (msg.tags.isNotEmpty)
@@ -567,12 +592,15 @@ class _Tile extends StatelessWidget {
                     ),
                 ]),
               ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: msg.starred ? 'Remove star' : 'Star',
-                icon: Icon(msg.starred ? Icons.star : Icons.star_border, size: 20, color: msg.starred ? Colors.amber : null),
-                onPressed: () => model.act(msg.starred ? 'unstar' : 'star', ids: [msg.id]),
-              ),
+              Column(children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: msg.starred ? 'Remove star' : 'Star',
+                  icon: Icon(msg.starred ? Icons.star : Icons.star_border, size: 20, color: msg.starred ? Colors.amber : null),
+                  onPressed: () => model.act(msg.starred ? 'unstar' : 'star', ids: [msg.id]),
+                ),
+                SpamButton(type: model.spamAction([msg.id]), size: 20, compact: true, onPressed: onSpam),
+              ]),
             ]),
           ),
         ),

@@ -10,6 +10,7 @@ import 'actions.dart';
 import 'ai.dart';
 import 'compose.dart';
 import 'page.dart';
+import 'spam.dart';
 import 'util.dart';
 
 class ReaderPane extends StatelessWidget {
@@ -49,6 +50,7 @@ class ReaderPane extends StatelessWidget {
                     for (final t in d.tags) ActionChip(label: Text('#$t'), visualDensity: VisualDensity.compact, tooltip: 'Show messages tagged "$t"', onPressed: () => m.pickFolder(tagName: t)),
                   ]),
                 ),
+              if (d.spam) SpamBanner(detail: d, onNotSpam: () => markSpam(context, m, 'not_spam', [d.id])),
               if (d.format == 'html' && d.remote > 0 && !m.showExternal && !m.store.externalImages)
                 Container(
                   margin: const EdgeInsets.only(top: 10),
@@ -109,6 +111,7 @@ class ReaderPane extends StatelessWidget {
       if (err != null && context.mounted) snack(context, err);
     }
 
+    final spam = d.spam || m.isJunk(d.mailboxId) ? 'not_spam' : 'spam';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(children: [
@@ -143,6 +146,10 @@ class ReaderPane extends StatelessWidget {
                 setImportance(context, m, [d.id], current: d.importance);
               case 'move':
                 moveMessages(context, m, [d.id], accountIds: {d.accountId}, currentMailbox: d.mailboxId);
+              case 'always_spam':
+                addSenderRule(context, m, d.fromAddress, spam: true);
+              case 'never_spam':
+                addSenderRule(context, m, d.fromAddress, spam: false);
               case 'download':
                 downloadOriginal(context, m, d.id, d.subject);
             }
@@ -150,9 +157,14 @@ class ReaderPane extends StatelessWidget {
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'importance', child: Text('Importance…')),
             if (m.accounts.any((a) => a.id == d.accountId && a.imap)) const PopupMenuItem(value: 'move', child: Text('Move to…')),
+            if (d.fromAddress.isNotEmpty) ...const [
+              PopupMenuItem(value: 'always_spam', child: Text('Always spam from this sender')),
+              PopupMenuItem(value: 'never_spam', child: Text('Never spam from this sender')),
+            ],
             const PopupMenuItem(value: 'download', child: Text('Download original (.eml)')),
           ],
         ),
+        SpamButton(type: spam, onPressed: () => markSpam(context, m, spam, [d.id])),
         IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => deleteMessages(context, m, [d.id])),
       ]),
     );
