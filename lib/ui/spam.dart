@@ -92,6 +92,7 @@ class SpamSettings extends StatefulWidget {
 class _SpamSettingsState extends State<SpamSettings> {
   SpamFilter? _filter;
   double? _dragging; // the slider's place while it is moved
+  int _asked = 0; // makes the menu show the saved choice again after a refusal
   String _error = '';
 
   @override
@@ -106,7 +107,11 @@ class _SpamSettingsState extends State<SpamSettings> {
       if (mounted && j is Map<String, dynamic>) setState(() => _filter = SpamFilter.fromJson(j));
     } on ApiException catch (e) {
       if (!mounted) return;
-      _filter == null ? setState(() => _error = e.message) : snack(context, e.message);
+      if (_filter == null) {
+        setState(() => _error = e.message);
+      } else {
+        snack(context, e.message);
+      }
     }
     if (mounted) setState(() => _dragging = null);
   }
@@ -162,14 +167,14 @@ class _SpamSettingsState extends State<SpamSettings> {
   }
 
   Widget _what(SpamFilter f) => DropdownButtonFormField<String>(
-        key: ValueKey(f.action),
+        key: ValueKey((f.action, _asked)),
         initialValue: _actions.containsKey(f.action) ? f.action : null,
         decoration: const InputDecoration(labelText: 'What to do with spam', border: OutlineInputBorder(), isDense: true),
         items: [for (final e in _actions.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
         onChanged: (v) async {
           if (v == null || v == f.action) return;
           await _setAction(v);
-          if (mounted) setState(() => _filter = _filter); // shows the saved choice again when refused
+          if (mounted) setState(() => _asked++);
         },
       );
 
