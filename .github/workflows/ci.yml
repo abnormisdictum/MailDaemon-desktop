@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  FLUTTER_VERSION: "3.50.2"
+  FLUTTER_VERSION: "3.50.4"
 
 jobs:
   check:
@@ -23,6 +23,12 @@ jobs:
         run: |
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      # Dependabot does not follow the Flutter version above.
+      - name: Say when Flutter has a newer release
+        run: |
+          newest=$(git ls-remote --tags --refs https://github.com/flutter/flutter.git | sed -n 's#.*refs/tags/\([0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' | sort -V | tail -1)
+          [ "$newest" = "$FLUTTER_VERSION" ] || echo "::warning title=Flutter $newest is out::CI builds with $FLUTTER_VERSION. Change FLUTTER_VERSION in ci.yml and setup-platforms.yml."
 
       # The window and tray packages compile native code, even to run the tests.
       - name: Linux development packages
